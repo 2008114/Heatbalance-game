@@ -10,7 +10,7 @@ const ctx = canvas.getContext('2d');
 // ----------------------------------------------------------------------------
 const CANVAS_WIDTH = canvas.width;   // 960
 const CANVAS_HEIGHT = canvas.height; // 540
-const HUD_HEIGHT = 54;
+const HUD_HEIGHT = 68;
 
 // ----------------------------------------------------------------------------
 // 2. Game States
@@ -1206,8 +1206,16 @@ function drawTempWarningBanner() {
     ctx.restore();
 }
 
+function getPlayerCondition() {
+    if (player.inShelterId) return { label: 'SHELTERED', color: '#4ade80' };
+    if (player.animState === 'resting') return { label: 'RESTING', color: '#93c5fd' };
+    if (player.bodyTemp < 36.0) return { label: 'HYPOTHERMIA RISK', color: '#38bdf8' };
+    if (player.bodyTemp > 38.2) return { label: 'HYPERTHERMIA RISK', color: '#f97316' };
+    return { label: 'OPTIMAL', color: '#4ade80' };
+}
+
 function drawHUD() {
-    ctx.fillStyle = 'rgba(13, 17, 23, 0.9)';
+    ctx.fillStyle = 'rgba(13, 17, 23, 0.92)';
     ctx.fillRect(0, 0, CANVAS_WIDTH, HUD_HEIGHT);
 
     ctx.strokeStyle = '#30363d';
@@ -1217,105 +1225,105 @@ function drawHUD() {
     ctx.lineTo(CANVAS_WIDTH, HUD_HEIGHT);
     ctx.stroke();
 
-    ctx.font = '600 15px Segoe UI, sans-serif';
+    // --- ROW 1: Body Temp, Safe Range, Environmental Temp, Countdown Timer ---
+    ctx.font = '600 14px Segoe UI, sans-serif';
     ctx.textAlign = 'left';
 
+    // 1. Current Body Temperature
     const tempColor = getBodyTempColor(player.bodyTemp);
     const trend = player.bodyTempDelta > 0.03 ? '▲' : player.bodyTempDelta < -0.03 ? '▼' : '●';
     ctx.fillStyle = tempColor;
-    ctx.fillText(`Body: ${player.bodyTemp.toFixed(1)}°C ${trend}`, 18, 33);
+    ctx.fillText(`Body: ${player.bodyTemp.toFixed(1)}°C ${trend}`, 16, 24);
 
-    // Visual Body Temperature Gauge (35.0°C .. 39.5°C)
-    const barX = 148, barY = 20, barW = 130, barH = 14;
+    // Visual Body Temperature Gauge
+    const barX = 132, barY = 13, barW = 110, barH = 12;
     const gaugeGrad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
     gaugeGrad.addColorStop(0, '#38bdf8');
     gaugeGrad.addColorStop(0.45, '#4ade80');
     gaugeGrad.addColorStop(0.55, '#4ade80');
     gaugeGrad.addColorStop(1, '#f97316');
-
     ctx.fillStyle = gaugeGrad;
     ctx.beginPath();
-    ctx.roundRect(barX, barY, barW, barH, 4);
+    ctx.roundRect(barX, barY, barW, barH, 3);
     ctx.fill();
-
     ctx.strokeStyle = '#4b5563';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1;
     ctx.stroke();
 
-    // Needle marker for current bodyTemp
     const ratio = Math.max(0, Math.min(1, (player.bodyTemp - player.minSafeTemp) / (player.maxSafeTemp - player.minSafeTemp)));
-    const needleX = barX + barW * ratio;
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(needleX - 2, barY - 3, 4, barH + 6);
+    ctx.fillRect(barX + barW * ratio - 2, barY - 2, 4, barH + 4);
 
+    // 2. Safe Temperature Range
+    ctx.fillStyle = '#9ca3af';
+    ctx.fillText(`Safe: ${player.minSafeTemp.toFixed(1)}–${player.maxSafeTemp.toFixed(1)}°C`, 258, 24);
+
+    // 3. Environmental Temperature
     const ambDiff = environment.targetAmbientTemp - environment.ambientTemp;
     const ambTrend = ambDiff > 1.0 ? '▲' : ambDiff < -1.0 ? '▼' : '●';
-    ctx.fillStyle = '#9ca3af';
-    ctx.fillText(`Ambient: ${environment.ambientTemp.toFixed(1)}°C ${ambTrend}`, 292, 33);
-
     const localTemp = getLocalTemperature(player.x, player.y);
     ctx.fillStyle = '#e6edf3';
-    ctx.fillText(`Local: ${localTemp.toFixed(1)}°C`, 432, 33);
+    ctx.fillText(`Env: ${environment.ambientTemp.toFixed(1)}°C ${ambTrend} (Local: ${localTemp.toFixed(1)}°C)`, 405, 24);
 
-    // Shelter Status
-    ctx.fillStyle = player.inShelterId ? '#4ade80' : '#9ca3af';
-    ctx.fillText(`Shelter: ${player.inShelterId ? 'INSIDE' : 'OUTSIDE'}`, 550, 33);
-
-    // Survival Score
-    ctx.fillStyle = '#fde047';
-    ctx.fillText(`Score: ${Math.floor(survivalScore)}`, 705, 33);
-
-    // Survival Progress / Level 2 Countdown Constraint
+    // 4. Countdown Timer
     const timeLeft = Math.max(0, CURRENT_LEVEL.goalTime - survivalTime);
-    const isLevel2 = CURRENT_LEVEL.number === 2;
-    const lowTimeWarn = isLevel2 && timeLeft <= 15 && currentGameState === GAME_STATES.PLAYING;
+    const lowTimeWarn = CURRENT_LEVEL.number === 2 && timeLeft <= 15 && currentGameState === GAME_STATES.PLAYING;
     const warnPulse = lowTimeWarn ? (0.65 + 0.35 * Math.sin(animTime * 8)) : 1;
 
     ctx.save();
     ctx.globalAlpha = warnPulse;
     ctx.textAlign = 'right';
     ctx.fillStyle = lowTimeWarn ? '#f87171' : '#e6edf3';
-    const timeText = isLevel2
-        ? `Time Left: ${timeLeft.toFixed(1)}s`
-        : `Goal: ${Math.min(survivalTime, CURRENT_LEVEL.goalTime).toFixed(1)}/${CURRENT_LEVEL.goalTime}s`;
-    ctx.fillText(timeText, CANVAS_WIDTH - 18, 26);
+    ctx.fillText(`Time Left: ${timeLeft.toFixed(1)}s`, CANVAS_WIDTH - 16, 24);
+    ctx.restore();
 
-    const progX = CANVAS_WIDTH - 138, progY = 34, progW = 120, progH = 8;
-    const progRatio = isLevel2
-        ? Math.max(0, Math.min(1, timeLeft / CURRENT_LEVEL.goalTime))
-        : Math.min(1, survivalTime / CURRENT_LEVEL.goalTime);
+    // --- ROW 2: Player Condition, Shelter Availability, Survival Score, Level Progress ---
+    ctx.font = '600 13px Segoe UI, sans-serif';
+    ctx.textAlign = 'left';
+
+    // 5. Player Condition
+    const cond = getPlayerCondition();
+    ctx.fillStyle = cond.color;
+    ctx.fillText(`Condition: ${cond.label}`, 16, 52);
+
+    // 6. Shelter Availability
+    const nearbyShelter = environment.zones.some(
+        (z) => z.type === 'shelter' && Math.hypot(player.x - z.x, player.y - z.y) < z.radius
+    );
+    const shelterCount = environment.zones.filter((z) => z.type === 'shelter').length;
+    ctx.fillStyle = player.inShelterId ? '#4ade80' : nearbyShelter ? '#fde047' : '#9ca3af';
+    const shelterText = player.inShelterId
+        ? 'Shelter: INSIDE'
+        : nearbyShelter
+            ? 'Shelter: NEARBY (Press E)'
+            : `Shelters: ${shelterCount} Available`;
+    ctx.fillText(shelterText, 230, 52);
+
+    // 7. Survival Score
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(`Score: ${Math.floor(survivalScore)}`, 445, 52);
+
+    // 8. Level Completion Progress
+    const progRatio = Math.min(1, survivalTime / CURRENT_LEVEL.goalTime);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#9ca3af';
+    ctx.fillText(`L${CURRENT_LEVEL.number} Progress: ${Math.round(progRatio * 100)}%`, CANVAS_WIDTH - 146, 52);
+
+    const progX = CANVAS_WIDTH - 136, progY = 42, progW = 120, progH = 10;
     ctx.fillStyle = '#1f2937';
     ctx.fillRect(progX, progY, progW, progH);
     ctx.fillStyle = lowTimeWarn ? '#ef4444' : '#4ade80';
     ctx.fillRect(progX, progY, progW * progRatio, progH);
     ctx.strokeStyle = '#4b5563';
     ctx.strokeRect(progX, progY, progW, progH);
-    ctx.restore();
 
-    // Visual Recovery Progress Indicator when resting
+    // Recovery Progress Indicator when resting
     if (player.animState === 'resting' && currentGameState === GAME_STATES.PLAYING) {
         const distFromOptimal = Math.abs(player.bodyTemp - player.optimalTemp);
         const recoveryPct = Math.max(0, Math.min(1, 1 - distFromOptimal / 2.5));
-        const recX = 590, recY = 20, recW = 135, recH = 14;
-
         ctx.textAlign = 'left';
         ctx.fillStyle = '#93c5fd';
-        ctx.font = 'bold 12px Segoe UI, sans-serif';
-        ctx.fillText(`RECOVERY ${Math.round(recoveryPct * 100)}%`, recX, 15);
-
-        ctx.fillStyle = '#1f2937';
-        ctx.beginPath();
-        ctx.roundRect(recX, recY, recW, recH, 4);
-        ctx.fill();
-
-        ctx.fillStyle = recoveryPct > 0.85 ? '#4ade80' : '#38bdf8';
-        ctx.beginPath();
-        ctx.roundRect(recX, recY, recW * recoveryPct, recH, 4);
-        ctx.fill();
-
-        ctx.strokeStyle = '#4b5563';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(recX, recY, recW, recH);
+        ctx.fillText(`Recovery: ${Math.round(recoveryPct * 100)}%`, 560, 52);
     }
 }
 
