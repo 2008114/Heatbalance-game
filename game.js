@@ -1,5 +1,5 @@
 // ============================================================================
-// Heat Balance — 2D HTML5 Canvas Game
+// Heat Balance — 2D Survival Thermal Game
 // ============================================================================
 
 const canvas = document.getElementById('gameCanvas');
@@ -10,6 +10,7 @@ const ctx = canvas.getContext('2d');
 // ----------------------------------------------------------------------------
 const CANVAS_WIDTH = canvas.width;   // 960
 const CANVAS_HEIGHT = canvas.height; // 540
+const HUD_HEIGHT = 54;
 
 // ----------------------------------------------------------------------------
 // 2. Game States
@@ -25,57 +26,108 @@ let currentGameState = GAME_STATES.START;
 let survivalTime = 0;
 let bestTime = 0;
 let gameOverReason = '';
+let animTime = 0;
 
 // ----------------------------------------------------------------------------
 // 3. Player State Variables
 // ----------------------------------------------------------------------------
 const player = {
     x: CANVAS_WIDTH / 2,
-    y: CANVAS_HEIGHT / 2,
-    radius: 18,
+    y: CANVAS_HEIGHT / 2 + 40,
+    radius: 16,
     speed: 240,            // pixels per second
     vx: 0,
     vy: 0,
+    facing: 1,             // 1 = right, -1 = left
     bodyTemp: 37.0,        // °C (normal human core temp)
     minSafeTemp: 35.0,     // °C (hypothermia threshold)
     maxSafeTemp: 39.5,     // °C (hyperthermia threshold)
     optimalTemp: 37.0,     // °C
-    thermalConductivity: 0.35 // rate of heat exchange with environment
+    thermalConductivity: 0.35
 };
 
 // ----------------------------------------------------------------------------
-// 4. Environmental Temperature Variables
+// 4. Environmental Temperature Variables & World Props
 // ----------------------------------------------------------------------------
 const environment = {
-    ambientTemp: 22.0,     // °C base room/world temperature
+    ambientTemp: 22.0,
     targetAmbientTemp: 22.0,
-    minAmbientTemp: -10.0, // °C
-    maxAmbientTemp: 55.0,  // °C
+    minAmbientTemp: -10.0,
+    maxAmbientTemp: 55.0,
     cycleTimer: 0,
-    cycleDuration: 12,     // seconds between ambient shifts
+    cycleDuration: 12,
     zones: [
         {
-            id: 'heat-vent',
-            label: 'HEAT VENT',
-            x: 180,
-            y: 270,
-            radius: 90,
-            tempDelta: 24.0, // °C warmer than ambient
-            color: 'rgba(255, 99, 71, 0.22)',
-            borderColor: '#ff6347'
+            id: 'campfire',
+            label: 'CAMPFIRE',
+            x: 175,
+            y: 355,
+            radius: 105,
+            tempDelta: 26.0,
+            type: 'heat'
         },
         {
-            id: 'cryo-pad',
-            label: 'CRYO PAD',
-            x: 780,
-            y: 270,
-            radius: 90,
-            tempDelta: -22.0, // °C cooler than ambient
-            color: 'rgba(56, 189, 248, 0.22)',
-            borderColor: '#38bdf8'
+            id: 'cryo-spring',
+            label: 'ICE SPRING',
+            x: 785,
+            y: 355,
+            radius: 105,
+            tempDelta: -24.0,
+            type: 'cold'
+        },
+        {
+            id: 'shelter',
+            label: 'SHELTER',
+            x: 480,
+            y: 235,
+            radius: 85,
+            tempDelta: 0, // Pulls local temp toward 22°C
+            type: 'shelter'
         }
     ]
 };
+
+// Ground platforms (elevated wooden/stone ledges)
+const platforms = [
+    { x: 90, y: 425, w: 170, h: 18, style: 'stone' },
+    { x: 380, y: 295, w: 200, h: 18, style: 'wood' },
+    { x: 700, y: 425, w: 170, h: 18, style: 'ice' },
+    { x: 140, y: 195, w: 130, h: 16, style: 'wood' },
+    { x: 690, y: 195, w: 130, h: 16, style: 'stone' }
+];
+
+// Trees
+const trees = [
+    { x: 65, y: 310, scale: 1.05 },
+    { x: 270, y: 210, scale: 0.85 },
+    { x: 335, y: 455, scale: 0.95 },
+    { x: 615, y: 460, scale: 0.9 },
+    { x: 895, y: 300, scale: 1.1 },
+    { x: 720, y: 185, scale: 0.78 }
+];
+
+// Rocks
+const rocks = [
+    { x: 120, y: 475, r: 22 },
+    { x: 245, y: 485, r: 15 },
+    { x: 420, y: 470, r: 18 },
+    { x: 545, y: 482, r: 14 },
+    { x: 740, y: 480, r: 20 },
+    { x: 860, y: 468, r: 24 },
+    { x: 310, y: 155, r: 16 },
+    { x: 645, y: 150, r: 18 }
+];
+
+// Ambient weather particles
+const particles = Array.from({ length: 55 }, () => ({
+    x: Math.random() * CANVAS_WIDTH,
+    y: HUD_HEIGHT + Math.random() * (CANVAS_HEIGHT - HUD_HEIGHT),
+    size: 1.5 + Math.random() * 2.5,
+    speedY: 18 + Math.random() * 35,
+    speedX: -12 + Math.random() * 24,
+    alpha: 0.35 + Math.random() * 0.55,
+    phase: Math.random() * Math.PI * 2
+}));
 
 // ----------------------------------------------------------------------------
 // 5. Input Handling
@@ -122,9 +174,10 @@ window.addEventListener('keyup', (e) => {
 // ----------------------------------------------------------------------------
 function resetGame() {
     player.x = CANVAS_WIDTH / 2;
-    player.y = CANVAS_HEIGHT / 2;
+    player.y = CANVAS_HEIGHT / 2 + 40;
     player.vx = 0;
     player.vy = 0;
+    player.facing = 1;
     player.bodyTemp = player.optimalTemp;
 
     environment.ambientTemp = 22.0;
@@ -151,16 +204,49 @@ function getLocalTemperature(x, y) {
         const dy = y - zone.y;
         const dist = Math.hypot(dx, dy);
         if (dist < zone.radius) {
-            // Stronger effect near the center of the zone
             const falloff = 1 - (dist / zone.radius) * 0.5;
-            localTemp += zone.tempDelta * falloff;
+            if (zone.type === 'shelter') {
+                // Shelter insulates toward a comfortable 22°C
+                localTemp += (22.0 - localTemp) * 0.65 * falloff;
+            } else {
+                localTemp += zone.tempDelta * falloff;
+            }
         }
     }
 
     return localTemp;
 }
 
+function updateParticles(dt) {
+    const isCold = environment.ambientTemp < 14;
+    const isHot = environment.ambientTemp > 28;
+
+    for (const p of particles) {
+        if (isCold) {
+            // Snowflakes fall downward with gentle sway
+            p.y += p.speedY * dt;
+            p.x += Math.sin(animTime * 2 + p.phase) * 18 * dt;
+        } else if (isHot) {
+            // Heat embers/motes drift upward
+            p.y -= p.speedY * 0.85 * dt;
+            p.x += Math.cos(animTime * 2.5 + p.phase) * 15 * dt;
+        } else {
+            // Mild fireflies / pollen drift gently
+            p.x += Math.sin(animTime + p.phase) * 14 * dt;
+            p.y += Math.cos(animTime * 0.8 + p.phase) * 10 * dt;
+        }
+
+        if (p.y > CANVAS_HEIGHT) p.y = HUD_HEIGHT + 2;
+        if (p.y < HUD_HEIGHT) p.y = CANVAS_HEIGHT - 2;
+        if (p.x > CANVAS_WIDTH) p.x = 0;
+        if (p.x < 0) p.x = CANVAS_WIDTH;
+    }
+}
+
 function update(dt) {
+    animTime += dt;
+    updateParticles(dt);
+
     if (currentGameState !== GAME_STATES.PLAYING) {
         return;
     }
@@ -175,6 +261,8 @@ function update(dt) {
     if (keys.ArrowUp || keys.w) moveY -= 1;
     if (keys.ArrowDown || keys.s) moveY += 1;
 
+    if (moveX !== 0) player.facing = moveX > 0 ? 1 : -1;
+
     if (moveX !== 0 && moveY !== 0) {
         const invSqrt2 = Math.SQRT1_2;
         moveX *= invSqrt2;
@@ -184,8 +272,8 @@ function update(dt) {
     player.vx = moveX * player.speed;
     player.vy = moveY * player.speed;
 
-    player.x = Math.max(player.radius, Math.min(CANVAS_WIDTH - player.radius, player.x + player.vx * dt));
-    player.y = Math.max(player.radius + 56, Math.min(CANVAS_HEIGHT - player.radius, player.y + player.vy * dt));
+    player.x = Math.max(player.radius + 8, Math.min(CANVAS_WIDTH - player.radius - 8, player.x + player.vx * dt));
+    player.y = Math.max(player.radius + HUD_HEIGHT + 12, Math.min(CANVAS_HEIGHT - player.radius - 8, player.y + player.vy * dt));
 
     // Environmental temperature cycle
     environment.cycleTimer += dt;
@@ -195,16 +283,13 @@ function update(dt) {
         environment.targetAmbientTemp = environment.minAmbientTemp + Math.random() * range;
     }
 
-    // Smoothly drift ambient temperature toward target
     environment.ambientTemp += (environment.targetAmbientTemp - environment.ambientTemp) * 0.4 * dt;
 
-    // Heat exchange between local environment and player body
+    // Heat exchange
     const localTemp = getLocalTemperature(player.x, player.y);
-    // Neutral comfort equilibrium around 22°C ambient -> 37°C body temp
     const effectiveEquilibrium = player.optimalTemp + (localTemp - 22.0) * 0.25;
     player.bodyTemp += (effectiveEquilibrium - player.bodyTemp) * player.thermalConductivity * dt;
 
-    // Check win/loss thresholds
     if (player.bodyTemp <= player.minSafeTemp) {
         currentGameState = GAME_STATES.GAME_OVER;
         gameOverReason = 'Hypothermia — Body temperature dropped too low!';
@@ -217,75 +302,394 @@ function update(dt) {
 }
 
 // ----------------------------------------------------------------------------
-// 8. Render Logic
+// 8. Render Logic — Survival Environment & 2D Graphics
 // ----------------------------------------------------------------------------
-function getBodyTempColor(temp) {
-    if (temp < 36.0) return '#38bdf8'; // Cold blue
-    if (temp > 38.2) return '#f97316'; // Hot orange/red
-    return '#4ade80';                  // Healthy green
+function lerpColor(a, b, t) {
+    const clamped = Math.max(0, Math.min(1, t));
+    const ar = (a >> 16) & 0xff, ag = (a >> 8) & 0xff, ab = a & 0xff;
+    const br = (b >> 16) & 0xff, bg = (b >> 8) & 0xff, bb = b & 0xff;
+    const r = Math.round(ar + (br - ar) * clamped);
+    const g = Math.round(ag + (bg - ag) * clamped);
+    const bl = Math.round(ab + (bb - ab) * clamped);
+    return `rgb(${r}, ${g}, ${bl})`;
+}
+
+function drawBackground() {
+    // Normalize ambientTemp (-10..55) into cold/mild/hot
+    const temp = environment.ambientTemp;
+    let skyTop, skyBottom, groundTop, groundBottom;
+
+    if (temp < 22) {
+        const t = (22 - temp) / 32; // 0 (mild) -> 1 (freezing)
+        skyTop = lerpColor(0x162436, 0x0b1d3a, t);
+        skyBottom = lerpColor(0x274059, 0x1e3f66, t);
+        groundTop = lerpColor(0x233b2e, 0x2c475c, t);
+        groundBottom = lerpColor(0x17261e, 0x1b2d3b, t);
+    } else {
+        const t = (temp - 22) / 33; // 0 (mild) -> 1 (scorching)
+        skyTop = lerpColor(0x162436, 0x3b1312, t);
+        skyBottom = lerpColor(0x274059, 0x7c2d12, t);
+        groundTop = lerpColor(0x233b2e, 0x4a311c, t);
+        groundBottom = lerpColor(0x17261e, 0x2b1b10, t);
+    }
+
+    // Sky / upper atmosphere
+    const skyGrad = ctx.createLinearGradient(0, HUD_HEIGHT, 0, 210);
+    skyGrad.addColorStop(0, skyTop);
+    skyGrad.addColorStop(1, skyBottom);
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, HUD_HEIGHT, CANVAS_WIDTH, 160);
+
+    // Distant mountain silhouettes
+    ctx.fillStyle = 'rgba(10, 15, 24, 0.45)';
+    ctx.beginPath();
+    ctx.moveTo(0, 200);
+    ctx.lineTo(120, 130);
+    ctx.lineTo(240, 185);
+    ctx.lineTo(390, 115);
+    ctx.lineTo(540, 180);
+    ctx.lineTo(710, 125);
+    ctx.lineTo(850, 175);
+    ctx.lineTo(CANVAS_WIDTH, 140);
+    ctx.lineTo(CANVAS_WIDTH, 210);
+    ctx.lineTo(0, 210);
+    ctx.closePath();
+    ctx.fill();
+
+    // Main survival ground
+    const groundGrad = ctx.createLinearGradient(0, 190, 0, CANVAS_HEIGHT);
+    groundGrad.addColorStop(0, groundTop);
+    groundGrad.addColorStop(1, groundBottom);
+    ctx.fillStyle = groundGrad;
+    ctx.fillRect(0, 190, CANVAS_WIDTH, CANVAS_HEIGHT - 190);
+
+    // Subtle ground horizon rim
+    ctx.fillStyle = temp < 10 ? 'rgba(224, 242, 254, 0.25)' : 'rgba(255, 255, 255, 0.08)';
+    ctx.fillRect(0, 190, CANVAS_WIDTH, 3);
+}
+
+function drawPlatforms() {
+    for (const p of platforms) {
+        // Drop shadow
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+        ctx.beginPath();
+        ctx.roundRect(p.x + 4, p.y + 6, p.w, p.h, 5);
+        ctx.fill();
+
+        // Platform body
+        if (p.style === 'wood') {
+            ctx.fillStyle = '#784b2a';
+            ctx.strokeStyle = '#4a2c16';
+        } else if (p.style === 'ice') {
+            ctx.fillStyle = '#38bdf8';
+            ctx.strokeStyle = '#0284c7';
+        } else {
+            ctx.fillStyle = '#525b66';
+            ctx.strokeStyle = '#323840';
+        }
+
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(p.x, p.y, p.w, p.h, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Top highlight
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+        ctx.fillRect(p.x + 4, p.y + 2, p.w - 8, 3);
+    }
+}
+
+function drawRocks() {
+    for (const rock of rocks) {
+        // Shadow
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+        ctx.beginPath();
+        ctx.ellipse(rock.x + 3, rock.y + rock.r * 0.45, rock.r * 1.05, rock.r * 0.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Faceted rock
+        ctx.fillStyle = '#64748b';
+        ctx.beginPath();
+        ctx.moveTo(rock.x - rock.r, rock.y + rock.r * 0.3);
+        ctx.lineTo(rock.x - rock.r * 0.6, rock.y - rock.r * 0.65);
+        ctx.lineTo(rock.x + rock.r * 0.2, rock.y - rock.r * 0.8);
+        ctx.lineTo(rock.x + rock.r, rock.y - rock.r * 0.1);
+        ctx.lineTo(rock.x + rock.r * 0.7, rock.y + rock.r * 0.45);
+        ctx.lineTo(rock.x - rock.r * 0.4, rock.y + rock.r * 0.5);
+        ctx.closePath();
+        ctx.fill();
+
+        // Highlight facet
+        ctx.fillStyle = '#94a3b8';
+        ctx.beginPath();
+        ctx.moveTo(rock.x - rock.r * 0.6, rock.y - rock.r * 0.65);
+        ctx.lineTo(rock.x + rock.r * 0.2, rock.y - rock.r * 0.8);
+        ctx.lineTo(rock.x + rock.r * 0.05, rock.y - rock.r * 0.1);
+        ctx.closePath();
+        ctx.fill();
+    }
+}
+
+function drawTrees() {
+    const isSnowy = environment.ambientTemp < 12;
+
+    for (const t of trees) {
+        const s = t.scale;
+        // Shadow
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+        ctx.beginPath();
+        ctx.ellipse(t.x, t.y + 8 * s, 22 * s, 8 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Trunk
+        ctx.fillStyle = '#5c3a21';
+        ctx.fillRect(t.x - 5 * s, t.y - 18 * s, 10 * s, 24 * s);
+
+        // 3 layered pine tiers
+        const tiers = [
+            { yOff: -12, w: 26, h: 28, color: '#1b4332' },
+            { yOff: -28, w: 21, h: 26, color: '#2d6a4f' },
+            { yOff: -44, w: 15, h: 22, color: '#40916c' }
+        ];
+
+        for (const tier of tiers) {
+            ctx.fillStyle = tier.color;
+            ctx.beginPath();
+            ctx.moveTo(t.x, t.y + (tier.yOff - tier.h) * s);
+            ctx.lineTo(t.x - tier.w * s, t.y + tier.yOff * s);
+            ctx.lineTo(t.x + tier.w * s, t.y + tier.yOff * s);
+            ctx.closePath();
+            ctx.fill();
+
+            if (isSnowy) {
+                ctx.fillStyle = 'rgba(224, 242, 254, 0.85)';
+                ctx.beginPath();
+                ctx.moveTo(t.x, t.y + (tier.yOff - tier.h) * s);
+                ctx.lineTo(t.x - tier.w * 0.45 * s, t.y + (tier.yOff - tier.h * 0.45) * s);
+                ctx.lineTo(t.x + tier.w * 0.45 * s, t.y + (tier.yOff - tier.h * 0.45) * s);
+                ctx.closePath();
+                ctx.fill();
+            }
+        }
+    }
 }
 
 function drawZones() {
     for (const zone of environment.zones) {
-        ctx.beginPath();
-        ctx.arc(zone.x, zone.y, zone.radius, 0, Math.PI * 2);
-        ctx.fillStyle = zone.color;
-        ctx.fill();
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = zone.borderColor;
-        ctx.stroke();
+        if (zone.type === 'heat') {
+            // Warm radial glow
+            const grad = ctx.createRadialGradient(zone.x, zone.y, 10, zone.x, zone.y, zone.radius);
+            grad.addColorStop(0, 'rgba(255, 115, 29, 0.42)');
+            grad.addColorStop(0.6, 'rgba(255, 80, 20, 0.16)');
+            grad.addColorStop(1, 'rgba(255, 80, 20, 0)');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(zone.x, zone.y, zone.radius, 0, Math.PI * 2);
+            ctx.fill();
 
-        ctx.fillStyle = '#e6edf3';
-        ctx.font = 'bold 13px Segoe UI, sans-serif';
+            // Campfire logs
+            ctx.fillStyle = '#5c3a21';
+            ctx.fillRect(zone.x - 16, zone.y + 4, 32, 7);
+            ctx.fillRect(zone.x - 12, zone.y - 2, 24, 7);
+
+            // Animated flame
+            const flicker = Math.sin(animTime * 12) * 3;
+            ctx.fillStyle = '#f97316';
+            ctx.beginPath();
+            ctx.moveTo(zone.x - 12, zone.y + 4);
+            ctx.quadraticCurveTo(zone.x - 6, zone.y - 22 - flicker, zone.x, zone.y - 28 - flicker);
+            ctx.quadraticCurveTo(zone.x + 8, zone.y - 20, zone.x + 12, zone.y + 4);
+            ctx.fill();
+
+            ctx.fillStyle = '#fde047';
+            ctx.beginPath();
+            ctx.moveTo(zone.x - 6, zone.y + 4);
+            ctx.quadraticCurveTo(zone.x, zone.y - 14 - flicker * 0.6, zone.x + 6, zone.y + 4);
+            ctx.fill();
+        } else if (zone.type === 'cold') {
+            // Cool radial glow
+            const grad = ctx.createRadialGradient(zone.x, zone.y, 10, zone.x, zone.y, zone.radius);
+            grad.addColorStop(0, 'rgba(56, 189, 248, 0.4)');
+            grad.addColorStop(0.6, 'rgba(14, 165, 233, 0.15)');
+            grad.addColorStop(1, 'rgba(14, 165, 233, 0)');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(zone.x, zone.y, zone.radius, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Ice crystal cluster
+            ctx.fillStyle = '#7dd3fc';
+            ctx.beginPath();
+            ctx.moveTo(zone.x, zone.y - 26);
+            ctx.lineTo(zone.x - 10, zone.y + 6);
+            ctx.lineTo(zone.x + 10, zone.y + 6);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = '#bae6fd';
+            ctx.beginPath();
+            ctx.moveTo(zone.x - 13, zone.y - 14);
+            ctx.lineTo(zone.x - 20, zone.y + 8);
+            ctx.lineTo(zone.x - 5, zone.y + 8);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.moveTo(zone.x + 13, zone.y - 16);
+            ctx.lineTo(zone.x + 5, zone.y + 8);
+            ctx.lineTo(zone.x + 20, zone.y + 8);
+            ctx.closePath();
+            ctx.fill();
+        } else if (zone.type === 'shelter') {
+            // Shelter aura
+            ctx.strokeStyle = 'rgba(74, 222, 128, 0.3)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([6, 6]);
+            ctx.beginPath();
+            ctx.arc(zone.x, zone.y, zone.radius, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Timber cabin
+            ctx.fillStyle = '#784b2a';
+            ctx.fillRect(zone.x - 28, zone.y - 12, 56, 36);
+            // Door
+            ctx.fillStyle = '#3e2723';
+            ctx.fillRect(zone.x - 8, zone.y + 2, 16, 22);
+            // Roof
+            ctx.fillStyle = '#9a3412';
+            ctx.beginPath();
+            ctx.moveTo(zone.x - 36, zone.y - 10);
+            ctx.lineTo(zone.x, zone.y - 38);
+            ctx.lineTo(zone.x + 36, zone.y - 10);
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        // Zone label
+        ctx.fillStyle = 'rgba(230, 237, 243, 0.85)';
+        ctx.font = 'bold 11px Segoe UI, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(zone.label, zone.x, zone.y + 4);
+        ctx.fillText(zone.label, zone.x, zone.y + 38);
     }
+}
+
+function drawParticles() {
+    const isCold = environment.ambientTemp < 14;
+    const isHot = environment.ambientTemp > 28;
+
+    for (const p of particles) {
+        ctx.globalAlpha = p.alpha;
+        if (isCold) {
+            ctx.fillStyle = '#e0f2fe';
+        } else if (isHot) {
+            ctx.fillStyle = '#fb923c';
+        } else {
+            ctx.fillStyle = '#bef264';
+        }
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+}
+
+function getBodyTempColor(temp) {
+    if (temp < 36.0) return '#38bdf8';
+    if (temp > 38.2) return '#f97316';
+    return '#4ade80';
 }
 
 function drawPlayer() {
     const color = getBodyTempColor(player.bodyTemp);
 
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.beginPath();
+    ctx.ellipse(player.x, player.y + player.radius + 2, player.radius * 0.9, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Thermal aura ring
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.45;
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, player.radius + 6, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // Backpack
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(player.x - player.facing * 12 - 4, player.y - 6, 8, 16);
+
+    // Body
     ctx.beginPath();
     ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
     ctx.fillStyle = color;
     ctx.fill();
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.5;
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
+
+    // Eyes
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(player.x + player.facing * 5, player.y - 3, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+function drawTempVignette() {
+    if (player.bodyTemp < 36.0) {
+        const intensity = Math.min(0.45, (36.0 - player.bodyTemp) * 0.4);
+        ctx.strokeStyle = `rgba(56, 189, 248, ${intensity})`;
+        ctx.lineWidth = 24;
+        ctx.strokeRect(0, HUD_HEIGHT, CANVAS_WIDTH, CANVAS_HEIGHT - HUD_HEIGHT);
+    } else if (player.bodyTemp > 38.2) {
+        const intensity = Math.min(0.45, (player.bodyTemp - 38.2) * 0.35);
+        ctx.strokeStyle = `rgba(249, 115, 22, ${intensity})`;
+        ctx.lineWidth = 24;
+        ctx.strokeRect(0, HUD_HEIGHT, CANVAS_WIDTH, CANVAS_HEIGHT - HUD_HEIGHT);
+    }
 }
 
 function drawHUD() {
-    // Top bar background
-    ctx.fillStyle = 'rgba(13, 17, 23, 0.85)';
-    ctx.fillRect(0, 0, CANVAS_WIDTH, 52);
+    ctx.fillStyle = 'rgba(13, 17, 23, 0.9)';
+    ctx.fillRect(0, 0, CANVAS_WIDTH, HUD_HEIGHT);
 
     ctx.strokeStyle = '#30363d';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(0, 52);
-    ctx.lineTo(CANVAS_WIDTH, 52);
+    ctx.moveTo(0, HUD_HEIGHT);
+    ctx.lineTo(CANVAS_WIDTH, HUD_HEIGHT);
     ctx.stroke();
 
     ctx.font = '600 15px Segoe UI, sans-serif';
     ctx.textAlign = 'left';
 
-    // Body Temp
     ctx.fillStyle = getBodyTempColor(player.bodyTemp);
-    ctx.fillText(`Body Temp: ${player.bodyTemp.toFixed(1)}°C`, 20, 32);
+    ctx.fillText(`Body: ${player.bodyTemp.toFixed(1)}°C`, 20, 33);
 
-    // Ambient Temp
+    // Mini body temp bar
+    const barX = 130, barY = 22, barW = 110, barH = 12;
+    ctx.fillStyle = '#1f2937';
+    ctx.fillRect(barX, barY, barW, barH);
+    const ratio = Math.max(0, Math.min(1, (player.bodyTemp - player.minSafeTemp) / (player.maxSafeTemp - player.minSafeTemp)));
+    ctx.fillStyle = getBodyTempColor(player.bodyTemp);
+    ctx.fillRect(barX, barY, barW * ratio, barH);
+    ctx.strokeStyle = '#4b5563';
+    ctx.strokeRect(barX, barY, barW, barH);
+
     ctx.fillStyle = '#9ca3af';
-    ctx.fillText(`Ambient: ${environment.ambientTemp.toFixed(1)}°C`, 220, 32);
+    ctx.fillText(`Ambient: ${environment.ambientTemp.toFixed(1)}°C`, 265, 33);
 
-    // Local Temp
     const localTemp = getLocalTemperature(player.x, player.y);
     ctx.fillStyle = '#e6edf3';
-    ctx.fillText(`Local: ${localTemp.toFixed(1)}°C`, 390, 32);
+    ctx.fillText(`Local: ${localTemp.toFixed(1)}°C`, 425, 33);
 
-    // Survival Time
     ctx.textAlign = 'right';
     ctx.fillStyle = '#e6edf3';
-    ctx.fillText(`Time: ${survivalTime.toFixed(1)}s`, CANVAS_WIDTH - 20, 32);
+    ctx.fillText(`Survived: ${survivalTime.toFixed(1)}s`, CANVAS_WIDTH - 20, 33);
 }
 
 function drawOverlay(title, subtitle, hint) {
@@ -309,14 +713,20 @@ function drawOverlay(title, subtitle, hint) {
 function render() {
     ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
+    drawBackground();
+    drawPlatforms();
+    drawRocks();
     drawZones();
+    drawTrees();
     drawPlayer();
+    drawParticles();
+    drawTempVignette();
     drawHUD();
 
     if (currentGameState === GAME_STATES.START) {
         drawOverlay(
             'HEAT BALANCE',
-            'Keep your body temperature between 35.0°C and 39.5°C using WASD / Arrow Keys.',
+            'Use the Campfire, Ice Spring, and Shelter to keep body temp between 35.0°C and 39.5°C.',
             'Press SPACE or ENTER to Start'
         );
     } else if (currentGameState === GAME_STATES.PAUSED) {
@@ -344,7 +754,6 @@ function gameLoop(timestamp) {
         lastTimestamp = timestamp;
     }
 
-    // Cap delta time to 0.1s to prevent large jumps when tab is inactive
     const dt = Math.min((timestamp - lastTimestamp) / 1000, 0.1);
     lastTimestamp = timestamp;
 
@@ -354,5 +763,4 @@ function gameLoop(timestamp) {
     requestAnimationFrame(gameLoop);
 }
 
-// Initialize the game loop
 requestAnimationFrame(gameLoop);
