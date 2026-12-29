@@ -99,8 +99,8 @@ const LEVEL_CONFIGS = {
             { id: 'shelter-east', label: 'INSULATED TENT', x: 820, y: 245, radius: 80, tempDelta: 0, type: 'shelter' }
         ],
         platforms: [
-            { x: 115, y: 430, w: 170, h: 18, style: 'stone' },
-            { x: 675, y: 430, w: 170, h: 18, style: 'ice' }
+            { x: 115, y: 430, baseX: 115, baseY: 430, w: 170, h: 18, style: 'stone', shift: { axis: 'x', range: 45, speed: 0.8, phase: 0 } },
+            { x: 675, y: 430, baseX: 675, baseY: 430, w: 170, h: 18, style: 'ice' }
         ],
         trees: [
             { x: 75, y: 310, scale: 1.0 },
@@ -132,13 +132,13 @@ const LEVEL_CONFIGS = {
             { id: 'cryo-spring', label: 'ICE SPRING', x: 785, y: 365, radius: 100, tempDelta: -24.0, type: 'cold' },
             { id: 'frost-pocket', label: 'FROST RIDGE', x: 625, y: 245, radius: 75, tempDelta: -16.0, type: 'cold' },
             { id: 'shelter-central', label: 'TIMBER CABIN', x: 480, y: 235, radius: 80, tempDelta: 0, type: 'shelter' },
-            { id: 'shelter-west', label: 'STONE BUNKER', x: 95, y: 245, radius: 72, tempDelta: 0, type: 'shelter' },
-            { id: 'shelter-east', label: 'INSULATED TENT', x: 865, y: 245, radius: 72, tempDelta: 0, type: 'shelter' }
+            { id: 'shelter-west', label: 'STONE BUNKER', x: 95, y: 245, baseX: 95, baseY: 245, radius: 72, tempDelta: 0, type: 'shelter', shift: { axis: 'y', range: 35, speed: 0.65, phase: 0 } },
+            { id: 'shelter-east', label: 'INSULATED TENT', x: 865, y: 245, baseX: 865, baseY: 245, radius: 72, tempDelta: 0, type: 'shelter', shift: { axis: 'y', range: 35, speed: 0.65, phase: Math.PI } }
         ],
         platforms: [
-            { x: 85, y: 430, w: 160, h: 18, style: 'stone' },
-            { x: 380, y: 315, w: 200, h: 18, style: 'wood' },
-            { x: 715, y: 430, w: 160, h: 18, style: 'ice' },
+            { x: 85, y: 430, baseX: 85, baseY: 430, w: 160, h: 18, style: 'stone', shift: { axis: 'x', range: 55, speed: 1.0, phase: 0 } },
+            { x: 380, y: 315, baseX: 380, baseY: 315, w: 200, h: 18, style: 'wood', shift: { axis: 'y', range: 28, speed: 0.9, phase: 1.2 } },
+            { x: 715, y: 430, baseX: 715, baseY: 430, w: 160, h: 18, style: 'ice', shift: { axis: 'x', range: 55, speed: 1.0, phase: Math.PI } },
             { x: 180, y: 205, w: 115, h: 16, style: 'wood' },
             { x: 665, y: 205, w: 115, h: 16, style: 'stone' }
         ],
@@ -157,7 +157,7 @@ const LEVEL_CONFIGS = {
             { x: 545, y: 480, r: 15 },
             { x: 745, y: 482, r: 20 },
             { x: 865, y: 470, r: 22 },
-            { x: 480, y: 390, r: 17 }
+            { x: 480, y: 390, baseX: 480, baseY: 390, r: 17, shift: { axis: 'x', range: 65, speed: 0.85, phase: 0.5 } }
         ]
     }
 };
@@ -468,6 +468,22 @@ function resolveCollisions() {
     }
 }
 
+function updateShiftingGeometry() {
+    const applyShift = (item) => {
+        if (!item.shift) return;
+        const offset = Math.sin(animTime * item.shift.speed + item.shift.phase) * item.shift.range;
+        if (item.shift.axis === 'x') {
+            item.x = item.baseX + offset;
+        } else {
+            item.y = item.baseY + offset;
+        }
+    };
+
+    for (const p of platforms) applyShift(p);
+    for (const r of rocks) applyShift(r);
+    for (const z of environment.zones) applyShift(z);
+}
+
 function update(dt) {
     animTime += dt;
     updateParticles(dt);
@@ -523,6 +539,9 @@ function update(dt) {
 
     player.x = Math.max(minX, Math.min(maxX, player.x + player.vx * dt));
     player.y = Math.max(minY, Math.min(maxY, player.y + player.vy * dt));
+
+    // Update shifting stage geometry before resolving collisions
+    updateShiftingGeometry();
 
     // Prevent player from passing through solid obstacles
     resolveCollisions();
