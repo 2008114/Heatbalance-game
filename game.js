@@ -39,6 +39,8 @@ const player = {
     vx: 0,
     vy: 0,
     facing: 1,             // 1 = right, -1 = left
+    animState: 'idle',     // 'idle' | 'walking' | 'resting'
+    animTimer: 0,
     bodyTemp: 37.0,        // °C (normal human core temp)
     minSafeTemp: 35.0,     // °C (hypothermia threshold)
     maxSafeTemp: 39.5,     // °C (hyperthermia threshold)
@@ -140,7 +142,8 @@ const keys = {
     w: false,
     a: false,
     s: false,
-    d: false
+    d: false,
+    r: false
 };
 
 window.addEventListener('keydown', (e) => {
@@ -272,8 +275,28 @@ function update(dt) {
     player.vx = moveX * player.speed;
     player.vy = moveY * player.speed;
 
-    player.x = Math.max(player.radius + 8, Math.min(CANVAS_WIDTH - player.radius - 8, player.x + player.vx * dt));
-    player.y = Math.max(player.radius + HUD_HEIGHT + 12, Math.min(CANVAS_HEIGHT - player.radius - 8, player.y + player.vy * dt));
+    // Keep player inside the playable ground environment
+    const minX = player.radius + 10;
+    const maxX = CANVAS_WIDTH - player.radius - 10;
+    const minY = 195; // Below horizon / HUD
+    const maxY = CANVAS_HEIGHT - player.radius - 10;
+
+    player.x = Math.max(minX, Math.min(maxX, player.x + player.vx * dt));
+    player.y = Math.max(minY, Math.min(maxY, player.y + player.vy * dt));
+
+    // Update character animation state (idle, walking, resting)
+    player.animTimer += dt;
+    const isMoving = moveX !== 0 || moveY !== 0;
+    const shelter = environment.zones.find((z) => z.type === 'shelter');
+    const inShelter = shelter && Math.hypot(player.x - shelter.x, player.y - shelter.y) < shelter.radius * 0.85;
+
+    if (isMoving) {
+        player.animState = 'walking';
+    } else if (keys.r || inShelter) {
+        player.animState = 'resting';
+    } else {
+        player.animState = 'idle';
+    }
 
     // Environmental temperature cycle
     environment.cycleTimer += dt;
@@ -603,40 +626,100 @@ function getBodyTempColor(temp) {
 
 function drawPlayer() {
     const color = getBodyTempColor(player.bodyTemp);
+    const t = player.animTimer;
+    const f = player.facing;
+
+    const isWalking = player.animState === 'walking';
+    const isResting = player.animState === 'resting';
+
+    const bobY = isWalking
+        ? Math.abs(Math.sin(t * 12)) * -3
+        : isResting
+            ? Math.sin(t * 2.2) * 1.2 + 4
+            : Math.sin(t * 3) * 1.5;
+
+    const legSwing = isWalking ? Math.sin(t * 12) * 6 : 0;
+    const armSwing = isWalking ? Math.sin(t * 12) * 5 : 0;
 
     // Ground shadow
     ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
     ctx.beginPath();
-    ctx.ellipse(player.x, player.y + player.radius + 2, player.radius * 0.9, 6, 0, 0, Math.PI * 2);
+    ctx.ellipse(player.x, player.y + 18, 14, 5, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Thermal aura ring
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
-    ctx.globalAlpha = 0.45;
+    ctx.globalAlpha = 0.4;
     ctx.beginPath();
-    ctx.arc(player.x, player.y, player.radius + 6, 0, Math.PI * 2);
+    ctx.arc(player.x, player.y + 2, player.radius + 7, 0, Math.PI * 2);
     ctx.stroke();
     ctx.globalAlpha = 1;
 
+    ctx.save();
+    ctx.translate(player.x, player.y + bobY);
+
+    // Legs / Boots
+    if (isResting) {
+        // Seated/kneeling legs
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(-8, 8, 16, 6);
+    } else {
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(-6 - legSwing * 0.4, 8, 5, 10);
+        ctx.fillRect(1 + legSwing * 0.4, 8, 5, 10);
+    }
+
     // Backpack
     ctx.fillStyle = '#475569';
-    ctx.fillRect(player.x - player.facing * 12 - 4, player.y - 6, 8, 16);
-
-    // Body
     ctx.beginPath();
-    ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
-    ctx.fillStyle = color;
+    ctx.roundRect(-f * 11 - 4, -6, 8, 15, 3);
     ctx.fill();
-    ctx.lineWidth = 2.5;
+
+    // Torso / Survival Jacket
+    ctx.fillStyle = color;
     ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(-9, -7, 18, 17, 5);
+    ctx.fill();
     ctx.stroke();
 
-    // Eyes
-    ctx.fillStyle = '#0f172a';
+    // Arm
+    ctx.fillStyle = '#cbd5e1';
     ctx.beginPath();
-    ctx.arc(player.x + player.facing * 5, player.y - 3, 2.5, 0, Math.PI * 2);
+    ctx.roundRect(f * 3 - 2, -3 + armSwing * 0.4, 5, 10, 2);
     ctx.fill();
+
+    // Head / Hood
+    ctx.fillStyle = '#f1f5f9';
+    ctx.beginPath();
+    ctx.arc(0, -13, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Eyes (closed when resting)
+    ctx.fillStyle = '#0f172a';
+    if (isResting) {
+        ctx.fillRect(f * 3 - 2, -14, 4, 1.5);
+    } else {
+        ctx.beginPath();
+        ctx.arc(f * 3.5, -14, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Resting indicator
+    if (isResting) {
+        const floatZ = Math.sin(t * 2.5) * 3;
+        ctx.fillStyle = '#93c5fd';
+        ctx.font = 'bold 11px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('zZ', f * 10, -24 + floatZ);
+    }
+
+    ctx.restore();
 }
 
 function drawTempVignette() {
