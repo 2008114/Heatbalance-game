@@ -84,6 +84,13 @@ const CURRENT_LEVEL = {
     goalTime: 60 // Survive 60 seconds within safe body temperature
 };
 
+const actionButton = {
+    x: CANVAS_WIDTH / 2 - 110,
+    y: CANVAS_HEIGHT / 2 + 80,
+    w: 220,
+    h: 42
+};
+
 const environment = {
     ambientTemp: 22.0,
     targetAmbientTemp: 22.0,
@@ -229,6 +236,31 @@ window.addEventListener('keyup', (e) => {
     }
 });
 
+canvas.addEventListener('click', (e) => {
+    if (currentGameState !== GAME_STATES.VICTORY && currentGameState !== GAME_STATES.GAME_OVER) {
+        return;
+    }
+
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = CANVAS_WIDTH / rect.width;
+    const scaleY = CANVAS_HEIGHT / rect.height;
+    const clickX = (e.clientX - rect.left) * scaleX;
+    const clickY = (e.clientY - rect.top) * scaleY;
+
+    if (
+        clickX >= actionButton.x &&
+        clickX <= actionButton.x + actionButton.w &&
+        clickY >= actionButton.y &&
+        clickY <= actionButton.y + actionButton.h
+    ) {
+        if (currentGameState === GAME_STATES.VICTORY) {
+            startLevel(2);
+        } else {
+            startLevel(CURRENT_LEVEL.number);
+        }
+    }
+});
+
 // ----------------------------------------------------------------------------
 // 6. Game State Management
 // ----------------------------------------------------------------------------
@@ -262,6 +294,25 @@ function resetGame() {
 function startGame() {
     resetGame();
     currentGameState = GAME_STATES.PLAYING;
+}
+
+function startLevel(levelNum) {
+    if (levelNum === 2) {
+        CURRENT_LEVEL.number = 2;
+        CURRENT_LEVEL.name = 'Level 2: Harsh Frontier';
+        CURRENT_LEVEL.goalTime = 75;
+        environment.minAmbientTemp = -6.0;
+        environment.maxAmbientTemp = 48.0;
+        environment.cycleDuration = 12;
+    } else {
+        CURRENT_LEVEL.number = 1;
+        CURRENT_LEVEL.name = 'Level 1: Mild Valley';
+        CURRENT_LEVEL.goalTime = 60;
+        environment.minAmbientTemp = 8.0;
+        environment.maxAmbientTemp = 34.0;
+        environment.cycleDuration = 15;
+    }
+    startGame();
 }
 
 // ----------------------------------------------------------------------------
@@ -1130,7 +1181,7 @@ function drawHUD() {
     }
 }
 
-function drawOverlay(title, subtitle, hint) {
+function drawOverlay(title, subtitle, hint, buttonLabel = null) {
     ctx.fillStyle = 'rgba(13, 17, 23, 0.78)';
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
@@ -1146,6 +1197,21 @@ function drawOverlay(title, subtitle, hint) {
     ctx.fillStyle = '#4ade80';
     ctx.font = '600 16px Segoe UI, sans-serif';
     ctx.fillText(hint, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 54);
+
+    if (buttonLabel) {
+        ctx.fillStyle = '#2563eb';
+        ctx.beginPath();
+        ctx.roundRect(actionButton.x, actionButton.y, actionButton.w, actionButton.h, 8);
+        ctx.fill();
+
+        ctx.strokeStyle = '#60a5fa';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 15px Segoe UI, sans-serif';
+        ctx.fillText(buttonLabel, CANVAS_WIDTH / 2, actionButton.y + 26);
+    }
 }
 
 function drawTutorial() {
@@ -1239,15 +1305,17 @@ function render() {
         );
     } else if (currentGameState === GAME_STATES.VICTORY) {
         drawOverlay(
-            'LEVEL 1 COMPLETE!',
-            `You mastered Heat Balance and survived ${CURRENT_LEVEL.goalTime}s in Mild Valley!`,
-            'Press SPACE or ENTER to Play Again'
+            `LEVEL ${CURRENT_LEVEL.number} COMPLETE!`,
+            `Score: ${Math.floor(survivalScore)} (Best: ${bestScore})  |  Survived: ${CURRENT_LEVEL.goalTime}s`,
+            'Press SPACE/ENTER to Replay or click below:',
+            'Proceed to Level 2 →'
         );
     } else if (currentGameState === GAME_STATES.GAME_OVER) {
         drawOverlay(
             'GAME OVER',
-            `${gameOverReason}  |  Survived: ${survivalTime.toFixed(1)}s (Best: ${bestTime.toFixed(1)}s)`,
-            'Press SPACE or ENTER to Play Again'
+            `${gameOverReason}  |  Score: ${Math.floor(survivalScore)} (Best: ${bestScore})`,
+            'Press SPACE or ENTER to Play Again',
+            'Play Again'
         );
     }
 }
