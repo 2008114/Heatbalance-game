@@ -1207,19 +1207,32 @@ function drawHUD() {
     ctx.fillStyle = '#fde047';
     ctx.fillText(`Score: ${Math.floor(survivalScore)}`, 705, 33);
 
-    // Survival Progress
+    // Survival Progress / Level 2 Countdown Constraint
+    const timeLeft = Math.max(0, CURRENT_LEVEL.goalTime - survivalTime);
+    const isLevel2 = CURRENT_LEVEL.number === 2;
+    const lowTimeWarn = isLevel2 && timeLeft <= 15 && currentGameState === GAME_STATES.PLAYING;
+    const warnPulse = lowTimeWarn ? (0.65 + 0.35 * Math.sin(animTime * 8)) : 1;
+
+    ctx.save();
+    ctx.globalAlpha = warnPulse;
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#e6edf3';
-    ctx.fillText(`Goal: ${Math.min(survivalTime, CURRENT_LEVEL.goalTime).toFixed(1)}/${CURRENT_LEVEL.goalTime}s`, CANVAS_WIDTH - 18, 26);
+    ctx.fillStyle = lowTimeWarn ? '#f87171' : '#e6edf3';
+    const timeText = isLevel2
+        ? `Time Left: ${timeLeft.toFixed(1)}s`
+        : `Goal: ${Math.min(survivalTime, CURRENT_LEVEL.goalTime).toFixed(1)}/${CURRENT_LEVEL.goalTime}s`;
+    ctx.fillText(timeText, CANVAS_WIDTH - 18, 26);
 
     const progX = CANVAS_WIDTH - 138, progY = 34, progW = 120, progH = 8;
-    const progRatio = Math.min(1, survivalTime / CURRENT_LEVEL.goalTime);
+    const progRatio = isLevel2
+        ? Math.max(0, Math.min(1, timeLeft / CURRENT_LEVEL.goalTime))
+        : Math.min(1, survivalTime / CURRENT_LEVEL.goalTime);
     ctx.fillStyle = '#1f2937';
     ctx.fillRect(progX, progY, progW, progH);
-    ctx.fillStyle = '#4ade80';
+    ctx.fillStyle = lowTimeWarn ? '#ef4444' : '#4ade80';
     ctx.fillRect(progX, progY, progW * progRatio, progH);
     ctx.strokeStyle = '#4b5563';
     ctx.strokeRect(progX, progY, progW, progH);
+    ctx.restore();
 
     // Visual Recovery Progress Indicator when resting
     if (player.animState === 'resting' && currentGameState === GAME_STATES.PLAYING) {
