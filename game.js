@@ -170,7 +170,8 @@ const keys = {
     a: false,
     s: false,
     d: false,
-    r: false
+    r: false,
+    e: false
 };
 
 window.addEventListener('keydown', (e) => {
@@ -273,6 +274,78 @@ function updateParticles(dt) {
     }
 }
 
+function resolveCircleCircleCollision(cx, cy, cr, ox, oy, or) {
+    const dx = cx - ox;
+    const dy = cy - oy;
+    const dist = Math.hypot(dx, dy);
+    const minDist = cr + or;
+    if (dist < minDist && dist > 0.0001) {
+        const overlap = minDist - dist;
+        return {
+            x: cx + (dx / dist) * overlap,
+            y: cy + (dy / dist) * overlap
+        };
+    }
+    return { x: cx, y: cy };
+}
+
+function resolveCircleRectCollision(cx, cy, cr, rx, ry, rw, rh) {
+    const closestX = Math.max(rx, Math.min(cx, rx + rw));
+    const closestY = Math.max(ry, Math.min(cy, ry + rh));
+    const dx = cx - closestX;
+    const dy = cy - closestY;
+    const distSq = dx * dx + dy * dy;
+
+    if (distSq < cr * cr && distSq > 0.0001) {
+        const dist = Math.sqrt(distSq);
+        const overlap = cr - dist;
+        return {
+            x: cx + (dx / dist) * overlap,
+            y: cy + (dy / dist) * overlap
+        };
+    }
+    return { x: cx, y: cy };
+}
+
+function resolveCollisions() {
+    // 1. Collide with solid rocks
+    for (const rock of rocks) {
+        const res = resolveCircleCircleCollision(player.x, player.y, player.radius, rock.x, rock.y, rock.r * 0.8);
+        player.x = res.x;
+        player.y = res.y;
+    }
+
+    // 2. Collide with tree trunks
+    for (const tree of trees) {
+        const res = resolveCircleCircleCollision(player.x, player.y, player.radius, tree.x, tree.y, 10 * tree.scale);
+        player.x = res.x;
+        player.y = res.y;
+    }
+
+    // 3. Collide with solid platforms
+    for (const p of platforms) {
+        const res = resolveCircleRectCollision(player.x, player.y, player.radius, p.x, p.y, p.w, p.h);
+        player.x = res.x;
+        player.y = res.y;
+    }
+
+    // 4. Collide with solid shelter cabin body (while allowing entry into the shelter zone around it)
+    const shelter = environment.zones.find((z) => z.type === 'shelter');
+    if (shelter) {
+        const res = resolveCircleRectCollision(
+            player.x,
+            player.y,
+            player.radius,
+            shelter.x - 28,
+            shelter.y - 12,
+            56,
+            36
+        );
+        player.x = res.x;
+        player.y = res.y;
+    }
+}
+
 function update(dt) {
     animTime += dt;
     updateParticles(dt);
@@ -311,15 +384,22 @@ function update(dt) {
     player.x = Math.max(minX, Math.min(maxX, player.x + player.vx * dt));
     player.y = Math.max(minY, Math.min(maxY, player.y + player.vy * dt));
 
+    // Prevent player from passing through solid obstacles
+    resolveCollisions();
+
+    // Re-clamp to playable bounds after collision push-out
+    player.x = Math.max(minX, Math.min(maxX, player.x));
+    player.y = Math.max(minY, Math.min(maxY, player.y));
+
     // Update character animation state (idle, walking, resting)
     player.animTimer += dt;
     const isMoving = moveX !== 0 || moveY !== 0;
     const shelter = environment.zones.find((z) => z.type === 'shelter');
-    const inShelter = shelter && Math.hypot(player.x - shelter.x, player.y - shelter.y) < shelter.radius * 0.85;
+    const inShelter = shelter && Math.hypot(player.x - shelter.x, player.y - shelter.y) < shelter.radius;
 
     if (isMoving) {
         player.animState = 'walking';
-    } else if (keys.r || inShelter) {
+    } else if (keys.r || keys.e || inShelter) {
         player.animState = 'resting';
     } else {
         player.animState = 'idle';
@@ -622,6 +702,15 @@ function drawZones() {
             ctx.lineTo(zone.x + 36, zone.y - 10);
             ctx.closePath();
             ctx.fill();
+
+            // Shelter interaction prompt when player is in range
+            const distToShelter = Math.hypot(player.x - zone.x, player.y - zone.y);
+            if (distToShelter < zone.radius) {
+                ctx.fillStyle = '#4ade80';
+                ctx.font = 'bold 12px Segoe UI, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('SHELTER ACTIVE (Hold E/R to Rest)', zone.x, zone.y - 46);
+            }
         }
 
         // Zone label & temperature delta
