@@ -42,6 +42,7 @@ const player = {
     animState: 'idle',     // 'idle' | 'walking' | 'resting'
     animTimer: 0,
     bodyTemp: 37.0,        // °C (normal human core temp)
+    bodyTempDelta: 0,      // °C/s rate of change for visual trend indicator
     minSafeTemp: 35.0,     // °C (hypothermia threshold)
     maxSafeTemp: 39.5,     // °C (hyperthermia threshold)
     optimalTemp: 37.0,     // °C
@@ -425,7 +426,9 @@ function update(dt) {
 
     const insulation = player.animState === 'resting' ? THERMAL_CONFIG.restingInsulation : 1.0;
     const transferRate = THERMAL_CONFIG.heatTransferRate * insulation;
+    const prevTemp = player.bodyTemp;
     player.bodyTemp += (effectiveEquilibrium - player.bodyTemp) * transferRate * dt;
+    player.bodyTempDelta = dt > 0 ? (player.bodyTemp - prevTemp) / dt : 0;
 
     if (player.bodyTemp <= player.minSafeTemp) {
         currentGameState = GAME_STATES.GAME_OVER;
@@ -876,25 +879,40 @@ function drawHUD() {
     ctx.font = '600 15px Segoe UI, sans-serif';
     ctx.textAlign = 'left';
 
-    ctx.fillStyle = getBodyTempColor(player.bodyTemp);
-    ctx.fillText(`Body: ${player.bodyTemp.toFixed(1)}°C`, 20, 33);
+    const tempColor = getBodyTempColor(player.bodyTemp);
+    const trend = player.bodyTempDelta > 0.03 ? '▲' : player.bodyTempDelta < -0.03 ? '▼' : '●';
+    ctx.fillStyle = tempColor;
+    ctx.fillText(`Body: ${player.bodyTemp.toFixed(1)}°C ${trend}`, 18, 33);
 
-    // Mini body temp bar
-    const barX = 130, barY = 22, barW = 110, barH = 12;
-    ctx.fillStyle = '#1f2937';
-    ctx.fillRect(barX, barY, barW, barH);
-    const ratio = Math.max(0, Math.min(1, (player.bodyTemp - player.minSafeTemp) / (player.maxSafeTemp - player.minSafeTemp)));
-    ctx.fillStyle = getBodyTempColor(player.bodyTemp);
-    ctx.fillRect(barX, barY, barW * ratio, barH);
+    // Visual Body Temperature Gauge (35.0°C .. 39.5°C)
+    const barX = 148, barY = 20, barW = 130, barH = 14;
+    const gaugeGrad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+    gaugeGrad.addColorStop(0, '#38bdf8');
+    gaugeGrad.addColorStop(0.45, '#4ade80');
+    gaugeGrad.addColorStop(0.55, '#4ade80');
+    gaugeGrad.addColorStop(1, '#f97316');
+
+    ctx.fillStyle = gaugeGrad;
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW, barH, 4);
+    ctx.fill();
+
     ctx.strokeStyle = '#4b5563';
-    ctx.strokeRect(barX, barY, barW, barH);
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Needle marker for current bodyTemp
+    const ratio = Math.max(0, Math.min(1, (player.bodyTemp - player.minSafeTemp) / (player.maxSafeTemp - player.minSafeTemp)));
+    const needleX = barX + barW * ratio;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(needleX - 2, barY - 3, 4, barH + 6);
 
     ctx.fillStyle = '#9ca3af';
-    ctx.fillText(`Ambient: ${environment.ambientTemp.toFixed(1)}°C`, 265, 33);
+    ctx.fillText(`Ambient: ${environment.ambientTemp.toFixed(1)}°C`, 298, 33);
 
     const localTemp = getLocalTemperature(player.x, player.y);
     ctx.fillStyle = '#e6edf3';
-    ctx.fillText(`Local: ${localTemp.toFixed(1)}°C`, 425, 33);
+    ctx.fillText(`Local: ${localTemp.toFixed(1)}°C`, 458, 33);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = '#e6edf3';
