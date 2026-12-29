@@ -26,6 +26,9 @@ const GAME_STATES = {
 let currentGameState = GAME_STATES.START;
 let survivalTime = 0;
 let bestTime = 0;
+let survivalScore = 0;
+let bestScore = 0;
+let shelterBonusCooldown = 0;
 let gameOverReason = '';
 let animTime = 0;
 
@@ -199,6 +202,13 @@ window.addEventListener('keydown', (e) => {
             );
             if (nearbyShelter) {
                 player.inShelterId = nearbyShelter.id;
+                // Award bonus points for effective shelter decision when temp is drifting or weather is harsh
+                const needsRecovery = Math.abs(player.bodyTemp - player.optimalTemp) > 0.6;
+                const harshWeather = environment.ambientTemp < 14 || environment.ambientTemp > 28;
+                if (shelterBonusCooldown <= 0 && (needsRecovery || harshWeather)) {
+                    survivalScore += 50;
+                    shelterBonusCooldown = 8; // 8s cooldown between shelter bonuses
+                }
             }
         }
     } else if (key === 't') {
@@ -237,6 +247,8 @@ function resetGame() {
     environment.cycleTimer = 0;
 
     survivalTime = 0;
+    survivalScore = 0;
+    shelterBonusCooldown = 0;
     gameOverReason = '';
 
     tutorial.active = true;
@@ -384,6 +396,17 @@ function update(dt) {
     }
 
     survivalTime += dt;
+    if (shelterBonusCooldown > 0) {
+        shelterBonusCooldown = Math.max(0, shelterBonusCooldown - dt);
+    }
+
+    // Award points for maintaining a stable body temperature
+    const tempDiff = Math.abs(player.bodyTemp - player.optimalTemp);
+    if (tempDiff <= 0.7) {
+        survivalScore += 15 * dt; // Optimal stability bonus
+    } else {
+        survivalScore += 5 * dt;  // Safe range survival points
+    }
 
     // Player movement
     let moveX = 0;
@@ -514,13 +537,16 @@ function update(dt) {
         currentGameState = GAME_STATES.GAME_OVER;
         gameOverReason = 'Hypothermia — Body temperature dropped too low!';
         bestTime = Math.max(bestTime, survivalTime);
+        bestScore = Math.max(bestScore, Math.floor(survivalScore));
     } else if (player.bodyTemp >= player.maxSafeTemp) {
         currentGameState = GAME_STATES.GAME_OVER;
         gameOverReason = 'Hyperthermia — Body temperature rose too high!';
         bestTime = Math.max(bestTime, survivalTime);
+        bestScore = Math.max(bestScore, Math.floor(survivalScore));
     } else if (survivalTime >= CURRENT_LEVEL.goalTime) {
         currentGameState = GAME_STATES.VICTORY;
         bestTime = Math.max(bestTime, survivalTime);
+        bestScore = Math.max(bestScore, Math.floor(survivalScore));
     }
 }
 
@@ -1049,18 +1075,33 @@ function drawHUD() {
     ctx.fillRect(needleX - 2, barY - 3, 4, barH + 6);
 
     ctx.fillStyle = '#9ca3af';
-    ctx.fillText(`Ambient: ${environment.ambientTemp.toFixed(1)}°C`, 298, 33);
+    ctx.fillText(`Ambient: ${environment.ambientTemp.toFixed(1)}°C`, 292, 33);
 
     const localTemp = getLocalTemperature(player.x, player.y);
     ctx.fillStyle = '#e6edf3';
-    ctx.fillText(`Local: ${localTemp.toFixed(1)}°C`, 458, 33);
+    ctx.fillText(`Local: ${localTemp.toFixed(1)}°C`, 432, 33);
 
+    // Shelter Status
+    ctx.fillStyle = player.inShelterId ? '#4ade80' : '#9ca3af';
+    ctx.fillText(`Shelter: ${player.inShelterId ? 'INSIDE' : 'OUTSIDE'}`, 550, 33);
+
+    // Survival Score
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(`Score: ${Math.floor(survivalScore)}`, 705, 33);
+
+    // Survival Progress
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#9ca3af';
-    ctx.fillText(CURRENT_LEVEL.name, CANVAS_WIDTH - 150, 33);
-
     ctx.fillStyle = '#e6edf3';
-    ctx.fillText(`Goal: ${Math.min(survivalTime, CURRENT_LEVEL.goalTime).toFixed(1)}s / ${CURRENT_LEVEL.goalTime}s`, CANVAS_WIDTH - 20, 33);
+    ctx.fillText(`Goal: ${Math.min(survivalTime, CURRENT_LEVEL.goalTime).toFixed(1)}/${CURRENT_LEVEL.goalTime}s`, CANVAS_WIDTH - 18, 26);
+
+    const progX = CANVAS_WIDTH - 138, progY = 34, progW = 120, progH = 8;
+    const progRatio = Math.min(1, survivalTime / CURRENT_LEVEL.goalTime);
+    ctx.fillStyle = '#1f2937';
+    ctx.fillRect(progX, progY, progW, progH);
+    ctx.fillStyle = '#4ade80';
+    ctx.fillRect(progX, progY, progW * progRatio, progH);
+    ctx.strokeStyle = '#4b5563';
+    ctx.strokeRect(progX, progY, progW, progH);
 
     // Visual Recovery Progress Indicator when resting
     if (player.animState === 'resting' && currentGameState === GAME_STATES.PLAYING) {
