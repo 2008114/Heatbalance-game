@@ -28,6 +28,16 @@ let bestTime = 0;
 let gameOverReason = '';
 let animTime = 0;
 
+// Interactive Tutorial State
+const tutorial = {
+    active: true,
+    step: 0, // 0: Movement, 1: Zones & Temp, 2: Shelter & Resting, 3: Complete
+    moveDistance: 0,
+    visitedZone: false,
+    usedShelter: false,
+    completeTimer: 0
+};
+
 // ----------------------------------------------------------------------------
 // 3. Player State Variables
 // ----------------------------------------------------------------------------
@@ -185,6 +195,8 @@ window.addEventListener('keydown', (e) => {
                 player.inShelterId = nearbyShelter.id;
             }
         }
+    } else if (key === 't') {
+        tutorial.active = !tutorial.active;
     } else if (key === 'p' || e.code === 'Escape') {
         if (currentGameState === GAME_STATES.PLAYING) {
             currentGameState = GAME_STATES.PAUSED;
@@ -220,6 +232,13 @@ function resetGame() {
 
     survivalTime = 0;
     gameOverReason = '';
+
+    tutorial.active = true;
+    tutorial.step = 0;
+    tutorial.moveDistance = 0;
+    tutorial.visitedZone = false;
+    tutorial.usedShelter = false;
+    tutorial.completeTimer = 0;
 }
 
 function startGame() {
@@ -412,6 +431,34 @@ function update(dt) {
         player.animState = 'resting';
     } else {
         player.animState = 'idle';
+    }
+
+    // Update interactive tutorial progress
+    if (tutorial.active) {
+        if (tutorial.step === 0) {
+            tutorial.moveDistance += Math.hypot(player.vx * dt, player.vy * dt);
+            if (tutorial.moveDistance > 80) {
+                tutorial.step = 1;
+            }
+        } else if (tutorial.step === 1) {
+            const inThermalZone = environment.zones.some(
+                (z) => z.type !== 'shelter' && Math.hypot(player.x - z.x, player.y - z.y) < z.radius
+            );
+            if (inThermalZone) {
+                tutorial.visitedZone = true;
+                tutorial.step = 2;
+            }
+        } else if (tutorial.step === 2) {
+            if (player.inShelterId) {
+                tutorial.usedShelter = true;
+                tutorial.step = 3;
+            }
+        } else if (tutorial.step === 3) {
+            tutorial.completeTimer += dt;
+            if (tutorial.completeTimer > 5) {
+                tutorial.active = false;
+            }
+        }
     }
 
     // Environmental temperature cycle
@@ -1051,6 +1098,67 @@ function drawOverlay(title, subtitle, hint) {
     ctx.fillText(hint, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 54);
 }
 
+function drawTutorial() {
+    if (!tutorial.active || currentGameState !== GAME_STATES.PLAYING) return;
+
+    const steps = [
+        {
+            title: 'TUTORIAL (1/3): MOVEMENT',
+            text: 'Use WASD or Arrow Keys to move. Hold Shift to Sprint.'
+        },
+        {
+            title: 'TUTORIAL (2/3): BODY TEMP & ZONES',
+            text: 'Walk into the CAMPFIRE (+18°C) or ICE SPRING (-16°C) and watch the Body Temp gauge.'
+        },
+        {
+            title: 'TUTORIAL (3/3): SHELTER & RESTING',
+            text: 'Approach the TIMBER CABIN or INSULATED TENT and press E to enter & rest.'
+        },
+        {
+            title: 'TUTORIAL COMPLETE!',
+            text: 'Keep your body temp between 35.0°C and 39.5°C. Press T anytime to toggle hints.'
+        }
+    ];
+
+    const current = steps[tutorial.step];
+    const boxW = 540;
+    const boxH = 52;
+    const boxX = (CANVAS_WIDTH - boxW) / 2;
+    const boxY = CANVAS_HEIGHT - boxH - 36;
+
+    ctx.fillStyle = 'rgba(13, 17, 23, 0.88)';
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, boxW, boxH, 8);
+    ctx.fill();
+
+    ctx.strokeStyle = tutorial.step === 3 ? '#4ade80' : '#38bdf8';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = tutorial.step === 3 ? '#4ade80' : '#38bdf8';
+    ctx.font = 'bold 12px Segoe UI, sans-serif';
+    ctx.fillText(current.title, CANVAS_WIDTH / 2, boxY + 19);
+
+    ctx.fillStyle = '#e6edf3';
+    ctx.font = '13px Segoe UI, sans-serif';
+    ctx.fillText(current.text, CANVAS_WIDTH / 2, boxY + 39);
+}
+
+function drawControlsBar() {
+    ctx.fillStyle = 'rgba(13, 17, 23, 0.82)';
+    ctx.fillRect(0, CANVAS_HEIGHT - 26, CANVAS_WIDTH, 26);
+
+    ctx.fillStyle = '#9ca3af';
+    ctx.font = '12px Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(
+        '[WASD / Arrows] Move   |   [Shift] Sprint   |   [E] Enter/Exit Shelter   |   [R] Rest   |   [P] Pause   |   [T] Tutorial',
+        CANVAS_WIDTH / 2,
+        CANVAS_HEIGHT - 9
+    );
+}
+
 function render() {
     ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
@@ -1064,6 +1172,8 @@ function render() {
     drawTempVignette();
     drawHUD();
     drawTempWarningBanner();
+    drawTutorial();
+    drawControlsBar();
 
     if (currentGameState === GAME_STATES.START) {
         drawOverlay(
