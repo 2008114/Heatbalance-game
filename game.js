@@ -217,6 +217,9 @@ const keys = {
     Shift: false
 };
 
+let mouseTarget = null;
+let isMouseDown = false;
+
 window.addEventListener('keydown', (e) => {
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (key in keys) {
@@ -265,6 +268,42 @@ window.addEventListener('keyup', (e) => {
     if (key in keys) {
         keys[key] = false;
     }
+});
+
+function getCanvasCoords(e) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+        x: (e.clientX - rect.left) * (CANVAS_WIDTH / rect.width),
+        y: (e.clientY - rect.top) * (CANVAS_HEIGHT / rect.height)
+    };
+}
+
+canvas.addEventListener('mousedown', (e) => {
+    if (currentGameState !== GAME_STATES.PLAYING) return;
+    isMouseDown = true;
+    const pos = getCanvasCoords(e);
+
+    // Click on a nearby shelter to enter/exit
+    const clickedShelter = environment.zones.find(
+        (z) => z.type === 'shelter' && Math.hypot(pos.x - z.x, pos.y - z.y) < 42
+    );
+    if (clickedShelter && Math.hypot(player.x - clickedShelter.x, player.y - clickedShelter.y) < clickedShelter.radius) {
+        player.inShelterId = player.inShelterId === clickedShelter.id ? null : clickedShelter.id;
+        mouseTarget = null;
+        return;
+    }
+
+    mouseTarget = pos;
+});
+
+canvas.addEventListener('mousemove', (e) => {
+    if (isMouseDown && currentGameState === GAME_STATES.PLAYING) {
+        mouseTarget = getCanvasCoords(e);
+    }
+});
+
+window.addEventListener('mouseup', () => {
+    isMouseDown = false;
 });
 
 canvas.addEventListener('click', (e) => {
@@ -519,7 +558,7 @@ function update(dt) {
         survivalScore += 5 * dt;  // Safe range survival points
     }
 
-    // Player movement
+    // Player movement (Keyboard WASD/Arrows + Mouse Click-to-Move)
     let moveX = 0;
     let moveY = 0;
     if (keys.ArrowLeft || keys.a) moveX -= 1;
@@ -527,9 +566,23 @@ function update(dt) {
     if (keys.ArrowUp || keys.w) moveY -= 1;
     if (keys.ArrowDown || keys.s) moveY += 1;
 
+    if (moveX !== 0 || moveY !== 0) {
+        mouseTarget = null; // Keyboard overrides mouse target
+    } else if (mouseTarget) {
+        const dx = mouseTarget.x - player.x;
+        const dy = mouseTarget.y - player.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 8) {
+            moveX = dx / dist;
+            moveY = dy / dist;
+        } else {
+            mouseTarget = null;
+        }
+    }
+
     if (moveX !== 0) player.facing = moveX > 0 ? 1 : -1;
 
-    if (moveX !== 0 && moveY !== 0) {
+    if ((keys.ArrowLeft || keys.a || keys.ArrowRight || keys.d) && (keys.ArrowUp || keys.w || keys.ArrowDown || keys.s)) {
         const invSqrt2 = Math.SQRT1_2;
         moveX *= invSqrt2;
         moveY *= invSqrt2;
@@ -542,8 +595,13 @@ function update(dt) {
 
     const isSprinting = keys.Shift && (moveX !== 0 || moveY !== 0);
     const activeSpeed = isSprinting ? player.speed * THERMAL_CONFIG.sprintSpeedMultiplier : player.speed;
-    player.vx = moveX * activeSpeed;
-    player.vy = moveY * activeSpeed;
+    const targetVx = moveX * activeSpeed;
+    const targetVy = moveY * activeSpeed;
+
+    // Smooth acceleration/deceleration for responsive movement
+    const smoothing = Math.min(1, 16 * dt);
+    player.vx += (targetVx - player.vx) * smoothing;
+    player.vy += (targetVy - player.vy) * smoothing;
 
     // Keep player inside the playable ground environment
     const minX = player.radius + 10;
@@ -1349,7 +1407,7 @@ function drawControlsBar() {
     ctx.font = '12px Segoe UI, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(
-        '[WASD / Arrows] Move   |   [Shift] Sprint   |   [E] Enter/Exit Shelter   |   [R] Rest   |   [P] Pause   |   [T] Tutorial',
+        '[WASD / Arrows / Mouse] Move   |   [Shift] Sprint   |   [E / Click Shelter] Shelter   |   [R] Rest   |   [P] Pause   |   [T] Tutorial',
         CANVAS_WIDTH / 2,
         CANVAS_HEIGHT - 9
     );
