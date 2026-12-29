@@ -49,8 +49,17 @@ const player = {
 };
 
 // ----------------------------------------------------------------------------
-// 4. Environmental Temperature Variables & World Props
+// 4. Environmental Temperature System & Custom Thermal Variables
 // ----------------------------------------------------------------------------
+const THERMAL_CONFIG = {
+    ambientNeutralTemp: 22.0,     // °C where body naturally stays at 37.0°C
+    ambientDriftRate: 0.4,        // Speed of ambient weather transitions
+    heatTransferRate: 0.35,       // Base rate of heat exchange with local air
+    ambientToBodyFactor: 0.25,    // How strongly local temp shifts body equilibrium
+    walkingMetabolicBoost: 0.45,  // °C equilibrium boost from movement exertion
+    restingInsulation: 0.65       // Multiplier on heat transfer while resting
+};
+
 const environment = {
     ambientTemp: 22.0,
     targetAmbientTemp: 22.0,
@@ -69,6 +78,15 @@ const environment = {
             type: 'heat'
         },
         {
+            id: 'geyser',
+            label: 'HOT SPRING',
+            x: 330,
+            y: 235,
+            radius: 75,
+            tempDelta: 16.0,
+            type: 'heat'
+        },
+        {
             id: 'cryo-spring',
             label: 'ICE SPRING',
             x: 785,
@@ -78,12 +96,21 @@ const environment = {
             type: 'cold'
         },
         {
+            id: 'frost-pocket',
+            label: 'FROST RIDGE',
+            x: 640,
+            y: 235,
+            radius: 75,
+            tempDelta: -15.0,
+            type: 'cold'
+        },
+        {
             id: 'shelter',
             label: 'SHELTER',
             x: 480,
             y: 235,
             radius: 85,
-            tempDelta: 0, // Pulls local temp toward 22°C
+            tempDelta: 0, // Pulls local temp toward ambientNeutralTemp (22°C)
             type: 'shelter'
         }
     ]
@@ -306,12 +333,19 @@ function update(dt) {
         environment.targetAmbientTemp = environment.minAmbientTemp + Math.random() * range;
     }
 
-    environment.ambientTemp += (environment.targetAmbientTemp - environment.ambientTemp) * 0.4 * dt;
+    environment.ambientTemp += (environment.targetAmbientTemp - environment.ambientTemp) * THERMAL_CONFIG.ambientDriftRate * dt;
 
-    // Heat exchange
+    // Heat exchange between local environment and player body
     const localTemp = getLocalTemperature(player.x, player.y);
-    const effectiveEquilibrium = player.optimalTemp + (localTemp - 22.0) * 0.25;
-    player.bodyTemp += (effectiveEquilibrium - player.bodyTemp) * player.thermalConductivity * dt;
+    const metabolicBoost = player.animState === 'walking' ? THERMAL_CONFIG.walkingMetabolicBoost : 0;
+    const effectiveEquilibrium =
+        player.optimalTemp +
+        (localTemp - THERMAL_CONFIG.ambientNeutralTemp) * THERMAL_CONFIG.ambientToBodyFactor +
+        metabolicBoost;
+
+    const insulation = player.animState === 'resting' ? THERMAL_CONFIG.restingInsulation : 1.0;
+    const transferRate = THERMAL_CONFIG.heatTransferRate * insulation;
+    player.bodyTemp += (effectiveEquilibrium - player.bodyTemp) * transferRate * dt;
 
     if (player.bodyTemp <= player.minSafeTemp) {
         currentGameState = GAME_STATES.GAME_OVER;
@@ -590,11 +624,14 @@ function drawZones() {
             ctx.fill();
         }
 
-        // Zone label
-        ctx.fillStyle = 'rgba(230, 237, 243, 0.85)';
+        // Zone label & temperature delta
+        ctx.fillStyle = 'rgba(230, 237, 243, 0.9)';
         ctx.font = 'bold 11px Segoe UI, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(zone.label, zone.x, zone.y + 38);
+        const tempTag = zone.type === 'shelter'
+            ? '22°C SAFE'
+            : `${zone.tempDelta > 0 ? '+' : ''}${zone.tempDelta}°C`;
+        ctx.fillText(`${zone.label} (${tempTag})`, zone.x, zone.y + 38);
     }
 }
 
