@@ -41,6 +41,7 @@ const player = {
     facing: 1,             // 1 = right, -1 = left
     animState: 'idle',     // 'idle' | 'walking' | 'resting'
     animTimer: 0,
+    inShelterId: null,     // ID of shelter currently entered, or null
     bodyTemp: 37.0,        // °C (normal human core temp)
     bodyTempDelta: 0,      // °C/s rate of change for visual trend indicator
     minSafeTemp: 35.0,     // °C (hypothermia threshold)
@@ -108,12 +109,30 @@ const environment = {
             type: 'cold'
         },
         {
-            id: 'shelter',
-            label: 'SHELTER',
+            id: 'shelter-central',
+            label: 'TIMBER CABIN',
             x: 480,
             y: 235,
             radius: 85,
-            tempDelta: 0, // Pulls local temp toward ambientNeutralTemp (22°C)
+            tempDelta: 0,
+            type: 'shelter'
+        },
+        {
+            id: 'shelter-west',
+            label: 'STONE BUNKER',
+            x: 110,
+            y: 250,
+            radius: 75,
+            tempDelta: 0,
+            type: 'shelter'
+        },
+        {
+            id: 'shelter-east',
+            label: 'INSULATED TENT',
+            x: 850,
+            y: 250,
+            radius: 75,
+            tempDelta: 0,
             type: 'shelter'
         }
     ]
@@ -188,6 +207,17 @@ window.addEventListener('keydown', (e) => {
         if (currentGameState === GAME_STATES.START || currentGameState === GAME_STATES.GAME_OVER) {
             startGame();
         }
+    } else if (key === 'e' && currentGameState === GAME_STATES.PLAYING) {
+        if (player.inShelterId) {
+            player.inShelterId = null;
+        } else {
+            const nearbyShelter = environment.zones.find(
+                (z) => z.type === 'shelter' && Math.hypot(player.x - z.x, player.y - z.y) < z.radius
+            );
+            if (nearbyShelter) {
+                player.inShelterId = nearbyShelter.id;
+            }
+        }
     } else if (key === 'p' || e.code === 'Escape') {
         if (currentGameState === GAME_STATES.PLAYING) {
             currentGameState = GAME_STATES.PAUSED;
@@ -213,6 +243,8 @@ function resetGame() {
     player.vx = 0;
     player.vy = 0;
     player.facing = 1;
+    player.animState = 'idle';
+    player.inShelterId = null;
     player.bodyTemp = player.optimalTemp;
 
     environment.ambientTemp = 22.0;
@@ -333,20 +365,21 @@ function resolveCollisions() {
         player.y = res.y;
     }
 
-    // 4. Collide with solid shelter cabin body (while allowing entry into the shelter zone around it)
-    const shelter = environment.zones.find((z) => z.type === 'shelter');
-    if (shelter) {
-        const res = resolveCircleRectCollision(
-            player.x,
-            player.y,
-            player.radius,
-            shelter.x - 28,
-            shelter.y - 12,
-            56,
-            36
-        );
-        player.x = res.x;
-        player.y = res.y;
+    // 4. Collide with solid shelter cabin bodies
+    for (const zone of environment.zones) {
+        if (zone.type === 'shelter' && player.inShelterId !== zone.id) {
+            const res = resolveCircleRectCollision(
+                player.x,
+                player.y,
+                player.radius,
+                zone.x - 28,
+                zone.y - 12,
+                56,
+                36
+            );
+            player.x = res.x;
+            player.y = res.y;
+        }
     }
 }
 
@@ -376,6 +409,11 @@ function update(dt) {
         moveY *= invSqrt2;
     }
 
+    // Exit shelter automatically if player moves
+    if (moveX !== 0 || moveY !== 0) {
+        player.inShelterId = null;
+    }
+
     const isSprinting = keys.Shift && (moveX !== 0 || moveY !== 0);
     const activeSpeed = isSprinting ? player.speed * THERMAL_CONFIG.sprintSpeedMultiplier : player.speed;
     player.vx = moveX * activeSpeed;
@@ -400,12 +438,10 @@ function update(dt) {
     // Update character animation state (idle, walking, resting)
     player.animTimer += dt;
     const isMoving = moveX !== 0 || moveY !== 0;
-    const shelter = environment.zones.find((z) => z.type === 'shelter');
-    const inShelter = shelter && Math.hypot(player.x - shelter.x, player.y - shelter.y) < shelter.radius;
 
     if (isMoving) {
         player.animState = 'walking';
-    } else if (keys.r || keys.e || inShelter) {
+    } else if (keys.r || player.inShelterId) {
         player.animState = 'resting';
     } else {
         player.animState = 'idle';
@@ -423,29 +459,35 @@ function update(dt) {
 
     // Heat exchange between local environment and player body
     const localTemp = getLocalTemperature(player.x, player.y);
+    const prevTemp = player.bodyTemp;
 
-    // Environment-dependent metabolic heat from movement:
-    // - In cold air (< 22°C): movement generates stronger warming heat to fight hypothermia.
-    // - In hot air (> 26°C): movement adds exertion heat, making resting/cooling strategic.
-    let metabolicBoost = 0;
-    if (player.animState === 'walking') {
-        const baseBoost = localTemp < 22
-            ? 0.95
-            : localTemp > 26
-                ? 0.85
-                : THERMAL_CONFIG.walkingMetabolicBoost;
-        metabolicBoost = isSprinting ? baseBoost * THERMAL_CONFIG.sprintMetabolicMultiplier : baseBoost;
+    if (player.inShelterId) {
+        // Inside a shelter: protected from outside weather, body temp stabilizes toward 37.0°C
+        player.bodyTemp += (player.optimalTemp - player.bodyTemp) * 0.55 * dt;
+    } else {
+        // Environment-dependent metabolic heat from movement:
+        // - In cold air (< 22°C): movement generates stronger warming heat to fight hypothermia.
+        // - In hot air (> 26°C): movement adds exertion heat, making resting/cooling strategic.
+        let metabolicBoost = 0;
+        if (player.animState === 'walking') {
+            const baseBoost = localTemp < 22
+                ? 0.95
+                : localTemp > 26
+                    ? 0.85
+                    : THERMAL_CONFIG.walkingMetabolicBoost;
+            metabolicBoost = isSprinting ? baseBoost * THERMAL_CONFIG.sprintMetabolicMultiplier : baseBoost;
+        }
+
+        const effectiveEquilibrium =
+            player.optimalTemp +
+            (localTemp - THERMAL_CONFIG.ambientNeutralTemp) * THERMAL_CONFIG.ambientToBodyFactor +
+            metabolicBoost;
+
+        const insulation = player.animState === 'resting' ? THERMAL_CONFIG.restingInsulation : 1.0;
+        const transferRate = THERMAL_CONFIG.heatTransferRate * insulation;
+        player.bodyTemp += (effectiveEquilibrium - player.bodyTemp) * transferRate * dt;
     }
 
-    const effectiveEquilibrium =
-        player.optimalTemp +
-        (localTemp - THERMAL_CONFIG.ambientNeutralTemp) * THERMAL_CONFIG.ambientToBodyFactor +
-        metabolicBoost;
-
-    const insulation = player.animState === 'resting' ? THERMAL_CONFIG.restingInsulation : 1.0;
-    const transferRate = THERMAL_CONFIG.heatTransferRate * insulation;
-    const prevTemp = player.bodyTemp;
-    player.bodyTemp += (effectiveEquilibrium - player.bodyTemp) * transferRate * dt;
     player.bodyTempDelta = dt > 0 ? (player.bodyTemp - prevTemp) / dt : 0;
 
     if (player.bodyTemp <= player.minSafeTemp) {
@@ -726,11 +768,16 @@ function drawZones() {
 
             // Shelter interaction prompt when player is in range
             const distToShelter = Math.hypot(player.x - zone.x, player.y - zone.y);
-            if (distToShelter < zone.radius) {
+            if (player.inShelterId === zone.id) {
                 ctx.fillStyle = '#4ade80';
                 ctx.font = 'bold 12px Segoe UI, sans-serif';
                 ctx.textAlign = 'center';
-                ctx.fillText('SHELTER ACTIVE (Hold E/R to Rest)', zone.x, zone.y - 46);
+                ctx.fillText('INSIDE SHELTER (Press E or Move to Exit)', zone.x, zone.y - 46);
+            } else if (distToShelter < zone.radius) {
+                ctx.fillStyle = '#fde047';
+                ctx.font = 'bold 12px Segoe UI, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('Press E to Enter Shelter', zone.x, zone.y - 46);
             }
         }
 
