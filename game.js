@@ -78,11 +78,99 @@ const THERMAL_CONFIG = {
     restingInsulation: 0.65       // Multiplier on heat transfer while resting
 };
 
+const LEVEL_CONFIGS = {
+    1: {
+        number: 1,
+        name: 'Level 1: Mild Valley',
+        goalTime: 60,
+        minAmbientTemp: 8.0,
+        maxAmbientTemp: 34.0,
+        cycleDuration: 15,
+        palette: {
+            skyMildTop: 0x162436,
+            skyMildBottom: 0x274059,
+            groundMildTop: 0x233b2e,
+            groundMildBottom: 0x17261e
+        },
+        zones: [
+            { id: 'campfire', label: 'CAMPFIRE', x: 200, y: 350, radius: 105, tempDelta: 18.0, type: 'heat' },
+            { id: 'cryo-spring', label: 'ICE SPRING', x: 760, y: 350, radius: 105, tempDelta: -16.0, type: 'cold' },
+            { id: 'shelter-central', label: 'TIMBER CABIN', x: 480, y: 250, radius: 90, tempDelta: 0, type: 'shelter' },
+            { id: 'shelter-east', label: 'INSULATED TENT', x: 820, y: 245, radius: 80, tempDelta: 0, type: 'shelter' }
+        ],
+        platforms: [
+            { x: 115, y: 430, w: 170, h: 18, style: 'stone' },
+            { x: 675, y: 430, w: 170, h: 18, style: 'ice' }
+        ],
+        trees: [
+            { x: 75, y: 310, scale: 1.0 },
+            { x: 350, y: 460, scale: 0.9 },
+            { x: 890, y: 305, scale: 1.0 }
+        ],
+        rocks: [
+            { x: 295, y: 240, r: 18 },
+            { x: 650, y: 240, r: 18 },
+            { x: 480, y: 475, r: 20 }
+        ]
+    },
+    2: {
+        number: 2,
+        name: 'Level 2: Harsh Frontier',
+        goalTime: 75,
+        minAmbientTemp: -6.0,
+        maxAmbientTemp: 48.0,
+        cycleDuration: 11,
+        palette: {
+            skyMildTop: 0x1e1b2e,
+            skyMildBottom: 0x3b2d4a,
+            groundMildTop: 0x2e2938,
+            groundMildBottom: 0x1a1721
+        },
+        zones: [
+            { id: 'campfire', label: 'CAMPFIRE', x: 175, y: 365, radius: 100, tempDelta: 26.0, type: 'heat' },
+            { id: 'geyser', label: 'HOT SPRING', x: 340, y: 245, radius: 75, tempDelta: 18.0, type: 'heat' },
+            { id: 'cryo-spring', label: 'ICE SPRING', x: 785, y: 365, radius: 100, tempDelta: -24.0, type: 'cold' },
+            { id: 'frost-pocket', label: 'FROST RIDGE', x: 625, y: 245, radius: 75, tempDelta: -16.0, type: 'cold' },
+            { id: 'shelter-central', label: 'TIMBER CABIN', x: 480, y: 235, radius: 80, tempDelta: 0, type: 'shelter' },
+            { id: 'shelter-west', label: 'STONE BUNKER', x: 95, y: 245, radius: 72, tempDelta: 0, type: 'shelter' },
+            { id: 'shelter-east', label: 'INSULATED TENT', x: 865, y: 245, radius: 72, tempDelta: 0, type: 'shelter' }
+        ],
+        platforms: [
+            { x: 85, y: 430, w: 160, h: 18, style: 'stone' },
+            { x: 380, y: 315, w: 200, h: 18, style: 'wood' },
+            { x: 715, y: 430, w: 160, h: 18, style: 'ice' },
+            { x: 180, y: 205, w: 115, h: 16, style: 'wood' },
+            { x: 665, y: 205, w: 115, h: 16, style: 'stone' }
+        ],
+        trees: [
+            { x: 60, y: 315, scale: 1.05 },
+            { x: 265, y: 225, scale: 0.85 },
+            { x: 325, y: 465, scale: 0.95 },
+            { x: 635, y: 465, scale: 0.9 },
+            { x: 900, y: 310, scale: 1.05 },
+            { x: 710, y: 195, scale: 0.8 }
+        ],
+        rocks: [
+            { x: 130, y: 480, r: 22 },
+            { x: 255, y: 485, r: 16 },
+            { x: 420, y: 472, r: 18 },
+            { x: 545, y: 480, r: 15 },
+            { x: 745, y: 482, r: 20 },
+            { x: 865, y: 470, r: 22 },
+            { x: 480, y: 390, r: 17 }
+        ]
+    }
+};
+
 const CURRENT_LEVEL = {
     number: 1,
-    name: 'Level 1: Mild Valley',
-    goalTime: 60 // Survive 60 seconds within safe body temperature
+    name: LEVEL_CONFIGS[1].name,
+    goalTime: LEVEL_CONFIGS[1].goalTime
 };
+
+let platforms = LEVEL_CONFIGS[1].platforms;
+let trees = LEVEL_CONFIGS[1].trees;
+let rocks = LEVEL_CONFIGS[1].rocks;
 
 const actionButton = {
     x: CANVAS_WIDTH / 2 - 110,
@@ -94,69 +182,12 @@ const actionButton = {
 const environment = {
     ambientTemp: 22.0,
     targetAmbientTemp: 22.0,
-    minAmbientTemp: 8.0,   // Beginner-friendly moderate cold
-    maxAmbientTemp: 34.0,  // Beginner-friendly moderate heat
+    minAmbientTemp: LEVEL_CONFIGS[1].minAmbientTemp,
+    maxAmbientTemp: LEVEL_CONFIGS[1].maxAmbientTemp,
     cycleTimer: 0,
-    cycleDuration: 15,     // Slower weather shifts for learning
-    zones: [
-        {
-            id: 'campfire',
-            label: 'CAMPFIRE',
-            x: 200,
-            y: 350,
-            radius: 105,
-            tempDelta: 18.0,
-            type: 'heat'
-        },
-        {
-            id: 'cryo-spring',
-            label: 'ICE SPRING',
-            x: 760,
-            y: 350,
-            radius: 105,
-            tempDelta: -16.0,
-            type: 'cold'
-        },
-        {
-            id: 'shelter-central',
-            label: 'TIMBER CABIN',
-            x: 480,
-            y: 250,
-            radius: 90,
-            tempDelta: 0,
-            type: 'shelter'
-        },
-        {
-            id: 'shelter-east',
-            label: 'INSULATED TENT',
-            x: 820,
-            y: 245,
-            radius: 80,
-            tempDelta: 0,
-            type: 'shelter'
-        }
-    ]
+    cycleDuration: LEVEL_CONFIGS[1].cycleDuration,
+    zones: LEVEL_CONFIGS[1].zones
 };
-
-// Beginner-friendly, uncluttered platforms
-const platforms = [
-    { x: 115, y: 430, w: 170, h: 18, style: 'stone' },
-    { x: 675, y: 430, w: 170, h: 18, style: 'ice' }
-];
-
-// A few well-spaced trees
-const trees = [
-    { x: 75, y: 310, scale: 1.0 },
-    { x: 350, y: 460, scale: 0.9 },
-    { x: 890, y: 305, scale: 1.0 }
-];
-
-// A few well-spaced rocks
-const rocks = [
-    { x: 295, y: 240, r: 18 },
-    { x: 650, y: 240, r: 18 },
-    { x: 480, y: 475, r: 20 }
-];
 
 // Ambient weather particles
 const particles = Array.from({ length: 55 }, () => ({
@@ -297,21 +328,20 @@ function startGame() {
 }
 
 function startLevel(levelNum) {
-    if (levelNum === 2) {
-        CURRENT_LEVEL.number = 2;
-        CURRENT_LEVEL.name = 'Level 2: Harsh Frontier';
-        CURRENT_LEVEL.goalTime = 75;
-        environment.minAmbientTemp = -6.0;
-        environment.maxAmbientTemp = 48.0;
-        environment.cycleDuration = 12;
-    } else {
-        CURRENT_LEVEL.number = 1;
-        CURRENT_LEVEL.name = 'Level 1: Mild Valley';
-        CURRENT_LEVEL.goalTime = 60;
-        environment.minAmbientTemp = 8.0;
-        environment.maxAmbientTemp = 34.0;
-        environment.cycleDuration = 15;
-    }
+    const cfg = LEVEL_CONFIGS[levelNum] || LEVEL_CONFIGS[1];
+    CURRENT_LEVEL.number = cfg.number;
+    CURRENT_LEVEL.name = cfg.name;
+    CURRENT_LEVEL.goalTime = cfg.goalTime;
+
+    environment.minAmbientTemp = cfg.minAmbientTemp;
+    environment.maxAmbientTemp = cfg.maxAmbientTemp;
+    environment.cycleDuration = cfg.cycleDuration;
+    environment.zones = cfg.zones;
+
+    platforms = cfg.platforms;
+    trees = cfg.trees;
+    rocks = cfg.rocks;
+
     startGame();
 }
 
@@ -615,22 +645,23 @@ function lerpColor(a, b, t) {
 }
 
 function drawBackground() {
-    // Normalize ambientTemp (-10..55) into cold/mild/hot
+    // Normalize ambientTemp into cold/mild/hot using level-specific base palette
     const temp = environment.ambientTemp;
+    const pal = (LEVEL_CONFIGS[CURRENT_LEVEL.number] || LEVEL_CONFIGS[1]).palette;
     let skyTop, skyBottom, groundTop, groundBottom;
 
     if (temp < 22) {
         const t = (22 - temp) / 32; // 0 (mild) -> 1 (freezing)
-        skyTop = lerpColor(0x162436, 0x0b1d3a, t);
-        skyBottom = lerpColor(0x274059, 0x1e3f66, t);
-        groundTop = lerpColor(0x233b2e, 0x2c475c, t);
-        groundBottom = lerpColor(0x17261e, 0x1b2d3b, t);
+        skyTop = lerpColor(pal.skyMildTop, 0x0b1d3a, t);
+        skyBottom = lerpColor(pal.skyMildBottom, 0x1e3f66, t);
+        groundTop = lerpColor(pal.groundMildTop, 0x2c475c, t);
+        groundBottom = lerpColor(pal.groundMildBottom, 0x1b2d3b, t);
     } else {
         const t = (temp - 22) / 33; // 0 (mild) -> 1 (scorching)
-        skyTop = lerpColor(0x162436, 0x3b1312, t);
-        skyBottom = lerpColor(0x274059, 0x7c2d12, t);
-        groundTop = lerpColor(0x233b2e, 0x4a311c, t);
-        groundBottom = lerpColor(0x17261e, 0x2b1b10, t);
+        skyTop = lerpColor(pal.skyMildTop, 0x3b1312, t);
+        skyBottom = lerpColor(pal.skyMildBottom, 0x7c2d12, t);
+        groundTop = lerpColor(pal.groundMildTop, 0x4a311c, t);
+        groundBottom = lerpColor(pal.groundMildBottom, 0x2b1b10, t);
     }
 
     // Sky / upper atmosphere
