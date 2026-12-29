@@ -484,6 +484,20 @@ function updateShiftingGeometry() {
     for (const z of environment.zones) applyShift(z);
 }
 
+function updateDynamicZones() {
+    for (let i = 0; i < environment.zones.length; i++) {
+        const z = environment.zones[i];
+        if (z.type === 'shelter') continue;
+        if (z.baseTempDelta === undefined) {
+            z.baseTempDelta = z.tempDelta;
+        }
+        const wave = Math.sin(animTime * 0.45 + i * 1.7);
+        const prevDelta = z.tempDelta;
+        z.tempDelta = z.baseTempDelta + wave * 6.0;
+        z.deltaTrend = z.tempDelta > prevDelta + 0.005 ? '▲' : z.tempDelta < prevDelta - 0.005 ? '▼' : '●';
+    }
+}
+
 function update(dt) {
     animTime += dt;
     updateParticles(dt);
@@ -599,6 +613,7 @@ function update(dt) {
     }
 
     environment.ambientTemp += (environment.targetAmbientTemp - environment.ambientTemp) * THERMAL_CONFIG.ambientDriftRate * dt;
+    updateDynamicZones();
 
     // Heat exchange between local environment and player body
     const localTemp = getLocalTemperature(player.x, player.y);
@@ -931,13 +946,13 @@ function drawZones() {
             }
         }
 
-        // Zone label & temperature delta
-        ctx.fillStyle = 'rgba(230, 237, 243, 0.9)';
+        // Zone label & live dynamic temperature delta
+        ctx.fillStyle = 'rgba(230, 237, 243, 0.92)';
         ctx.font = 'bold 11px Segoe UI, sans-serif';
         ctx.textAlign = 'center';
         const tempTag = zone.type === 'shelter'
             ? '22°C SAFE'
-            : `${zone.tempDelta > 0 ? '+' : ''}${zone.tempDelta}°C`;
+            : `${zone.tempDelta > 0 ? '+' : ''}${zone.tempDelta.toFixed(0)}°C ${zone.deltaTrend || ''}`;
         ctx.fillText(`${zone.label} (${tempTag})`, zone.x, zone.y + 38);
     }
 }
@@ -1175,8 +1190,10 @@ function drawHUD() {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(needleX - 2, barY - 3, 4, barH + 6);
 
+    const ambDiff = environment.targetAmbientTemp - environment.ambientTemp;
+    const ambTrend = ambDiff > 1.0 ? '▲' : ambDiff < -1.0 ? '▼' : '●';
     ctx.fillStyle = '#9ca3af';
-    ctx.fillText(`Ambient: ${environment.ambientTemp.toFixed(1)}°C`, 292, 33);
+    ctx.fillText(`Ambient: ${environment.ambientTemp.toFixed(1)}°C ${ambTrend}`, 292, 33);
 
     const localTemp = getLocalTemperature(player.x, player.y);
     ctx.fillStyle = '#e6edf3';
