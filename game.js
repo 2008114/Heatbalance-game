@@ -19,7 +19,8 @@ const GAME_STATES = {
     START: 'START',
     PLAYING: 'PLAYING',
     PAUSED: 'PAUSED',
-    GAME_OVER: 'GAME_OVER'
+    GAME_OVER: 'GAME_OVER',
+    VICTORY: 'VICTORY'
 };
 
 let currentGameState = GAME_STATES.START;
@@ -76,7 +77,8 @@ const THERMAL_CONFIG = {
 
 const CURRENT_LEVEL = {
     number: 1,
-    name: 'Level 1: Mild Valley'
+    name: 'Level 1: Mild Valley',
+    goalTime: 60 // Survive 60 seconds within safe body temperature
 };
 
 const environment = {
@@ -181,7 +183,11 @@ window.addEventListener('keydown', (e) => {
     }
 
     if (e.code === 'Space' || e.code === 'Enter') {
-        if (currentGameState === GAME_STATES.START || currentGameState === GAME_STATES.GAME_OVER) {
+        if (
+            currentGameState === GAME_STATES.START ||
+            currentGameState === GAME_STATES.GAME_OVER ||
+            currentGameState === GAME_STATES.VICTORY
+        ) {
             startGame();
         }
     } else if (key === 'e' && currentGameState === GAME_STATES.PLAYING) {
@@ -511,6 +517,9 @@ function update(dt) {
     } else if (player.bodyTemp >= player.maxSafeTemp) {
         currentGameState = GAME_STATES.GAME_OVER;
         gameOverReason = 'Hyperthermia — Body temperature rose too high!';
+        bestTime = Math.max(bestTime, survivalTime);
+    } else if (survivalTime >= CURRENT_LEVEL.goalTime) {
+        currentGameState = GAME_STATES.VICTORY;
         bestTime = Math.max(bestTime, survivalTime);
     }
 }
@@ -1051,7 +1060,7 @@ function drawHUD() {
     ctx.fillText(CURRENT_LEVEL.name, CANVAS_WIDTH - 150, 33);
 
     ctx.fillStyle = '#e6edf3';
-    ctx.fillText(`Survived: ${survivalTime.toFixed(1)}s`, CANVAS_WIDTH - 20, 33);
+    ctx.fillText(`Goal: ${Math.min(survivalTime, CURRENT_LEVEL.goalTime).toFixed(1)}s / ${CURRENT_LEVEL.goalTime}s`, CANVAS_WIDTH - 20, 33);
 
     // Visual Recovery Progress Indicator when resting
     if (player.animState === 'resting' && currentGameState === GAME_STATES.PLAYING) {
@@ -1186,6 +1195,12 @@ function render() {
             'PAUSED',
             'Take a breather.',
             'Press P or ESC to Resume'
+        );
+    } else if (currentGameState === GAME_STATES.VICTORY) {
+        drawOverlay(
+            'LEVEL 1 COMPLETE!',
+            `You mastered Heat Balance and survived ${CURRENT_LEVEL.goalTime}s in Mild Valley!`,
+            'Press SPACE or ENTER to Play Again'
         );
     } else if (currentGameState === GAME_STATES.GAME_OVER) {
         drawOverlay(
