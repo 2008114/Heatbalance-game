@@ -57,7 +57,9 @@ const THERMAL_CONFIG = {
     ambientDriftRate: 0.4,        // Speed of ambient weather transitions
     heatTransferRate: 0.35,       // Base rate of heat exchange with local air
     ambientToBodyFactor: 0.25,    // How strongly local temp shifts body equilibrium
-    walkingMetabolicBoost: 0.45,  // °C equilibrium boost from movement exertion
+    walkingMetabolicBoost: 0.45,  // Base °C equilibrium boost from movement exertion
+    sprintSpeedMultiplier: 1.45,  // Speed multiplier when holding Shift
+    sprintMetabolicMultiplier: 1.8, // Extra metabolic heat when sprinting
     restingInsulation: 0.65       // Multiplier on heat transfer while resting
 };
 
@@ -172,7 +174,8 @@ const keys = {
     s: false,
     d: false,
     r: false,
-    e: false
+    e: false,
+    Shift: false
 };
 
 window.addEventListener('keydown', (e) => {
@@ -373,8 +376,10 @@ function update(dt) {
         moveY *= invSqrt2;
     }
 
-    player.vx = moveX * player.speed;
-    player.vy = moveY * player.speed;
+    const isSprinting = keys.Shift && (moveX !== 0 || moveY !== 0);
+    const activeSpeed = isSprinting ? player.speed * THERMAL_CONFIG.sprintSpeedMultiplier : player.speed;
+    player.vx = moveX * activeSpeed;
+    player.vy = moveY * activeSpeed;
 
     // Keep player inside the playable ground environment
     const minX = player.radius + 10;
@@ -418,7 +423,20 @@ function update(dt) {
 
     // Heat exchange between local environment and player body
     const localTemp = getLocalTemperature(player.x, player.y);
-    const metabolicBoost = player.animState === 'walking' ? THERMAL_CONFIG.walkingMetabolicBoost : 0;
+
+    // Environment-dependent metabolic heat from movement:
+    // - In cold air (< 22°C): movement generates stronger warming heat to fight hypothermia.
+    // - In hot air (> 26°C): movement adds exertion heat, making resting/cooling strategic.
+    let metabolicBoost = 0;
+    if (player.animState === 'walking') {
+        const baseBoost = localTemp < 22
+            ? 0.95
+            : localTemp > 26
+                ? 0.85
+                : THERMAL_CONFIG.walkingMetabolicBoost;
+        metabolicBoost = isSprinting ? baseBoost * THERMAL_CONFIG.sprintMetabolicMultiplier : baseBoost;
+    }
+
     const effectiveEquilibrium =
         player.optimalTemp +
         (localTemp - THERMAL_CONFIG.ambientNeutralTemp) * THERMAL_CONFIG.ambientToBodyFactor +
