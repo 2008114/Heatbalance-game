@@ -17,11 +17,15 @@ const HUD_HEIGHT = 68;
 // ----------------------------------------------------------------------------
 const GAME_STATES = {
     START: 'START',
+    INSTRUCTIONS: 'INSTRUCTIONS',
     PLAYING: 'PLAYING',
     PAUSED: 'PAUSED',
     GAME_OVER: 'GAME_OVER',
-    VICTORY: 'VICTORY'
+    VICTORY: 'VICTORY',
+    EXITED: 'EXITED'
 };
+
+let activeButtons = [];
 
 let currentGameState = GAME_STATES.START;
 let survivalTime = 0;
@@ -307,26 +311,15 @@ window.addEventListener('mouseup', () => {
 });
 
 canvas.addEventListener('click', (e) => {
-    if (currentGameState !== GAME_STATES.VICTORY && currentGameState !== GAME_STATES.GAME_OVER) {
+    if (currentGameState === GAME_STATES.PLAYING) {
         return;
     }
 
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = CANVAS_WIDTH / rect.width;
-    const scaleY = CANVAS_HEIGHT / rect.height;
-    const clickX = (e.clientX - rect.left) * scaleX;
-    const clickY = (e.clientY - rect.top) * scaleY;
-
-    if (
-        clickX >= actionButton.x &&
-        clickX <= actionButton.x + actionButton.w &&
-        clickY >= actionButton.y &&
-        clickY <= actionButton.y + actionButton.h
-    ) {
-        if (currentGameState === GAME_STATES.VICTORY) {
-            startLevel(2);
-        } else {
-            startLevel(CURRENT_LEVEL.number);
+    const pos = getCanvasCoords(e);
+    for (const btn of activeButtons) {
+        if (pos.x >= btn.x && pos.x <= btn.x + btn.w && pos.y >= btn.y && pos.y <= btn.y + btn.h) {
+            btn.onClick();
+            return;
         }
     }
 });
@@ -343,6 +336,8 @@ function resetGame() {
     player.animState = 'idle';
     player.inShelterId = null;
     player.bodyTemp = player.optimalTemp;
+    player.bodyTempDelta = 0;
+    mouseTarget = null;
 
     environment.ambientTemp = 22.0;
     environment.targetAmbientTemp = 22.0;
@@ -1327,36 +1322,41 @@ function drawHUD() {
     }
 }
 
-function drawOverlay(title, subtitle, hint, buttonLabel = null) {
-    ctx.fillStyle = 'rgba(13, 17, 23, 0.78)';
+function drawMenuButton(label, x, y, w, h, color = '#2563eb', border = '#60a5fa', onClick) {
+    activeButtons.push({ x, y, w, h, onClick });
+
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 8);
+    ctx.fill();
+
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 15px Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, x + w / 2, y + h / 2 + 5);
+}
+
+function drawOverlay(title, subtitle, hint) {
+    ctx.fillStyle = 'rgba(13, 17, 23, 0.82)';
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 42px Segoe UI, sans-serif';
-    ctx.fillText(title, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 40);
+    ctx.fillText(title, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 70);
 
     ctx.fillStyle = '#9ca3af';
     ctx.font = '18px Segoe UI, sans-serif';
-    ctx.fillText(subtitle, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 8);
+    ctx.fillText(subtitle, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 28);
 
-    ctx.fillStyle = '#4ade80';
-    ctx.font = '600 16px Segoe UI, sans-serif';
-    ctx.fillText(hint, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 54);
-
-    if (buttonLabel) {
-        ctx.fillStyle = '#2563eb';
-        ctx.beginPath();
-        ctx.roundRect(actionButton.x, actionButton.y, actionButton.w, actionButton.h, 8);
-        ctx.fill();
-
-        ctx.strokeStyle = '#60a5fa';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 15px Segoe UI, sans-serif';
-        ctx.fillText(buttonLabel, CANVAS_WIDTH / 2, actionButton.y + 26);
+    if (hint) {
+        ctx.fillStyle = '#4ade80';
+        ctx.font = '600 15px Segoe UI, sans-serif';
+        ctx.fillText(hint, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 6);
     }
 }
 
@@ -1437,32 +1437,82 @@ function render() {
     drawTutorial();
     drawControlsBar();
 
+    activeButtons = [];
+    const cx = CANVAS_WIDTH / 2;
+    const cy = CANVAS_HEIGHT / 2;
+
     if (currentGameState === GAME_STATES.START) {
         drawOverlay(
             'HEAT BALANCE',
-            'Use the Campfire, Ice Spring, and Shelter to keep body temp between 35.0°C and 39.5°C.',
-            'Press SPACE or ENTER to Start'
+            'Survive shifting temperatures by balancing movement, thermal zones, and shelters.',
+            'Press SPACE/ENTER or click Play'
         );
+        drawMenuButton('Play', cx - 100, cy + 30, 200, 40, '#16a34a', '#4ade80', () => startLevel(1));
+        drawMenuButton('Instructions', cx - 100, cy + 82, 200, 40, '#2563eb', '#60a5fa', () => {
+            currentGameState = GAME_STATES.INSTRUCTIONS;
+        });
+        drawMenuButton('Exit', cx - 100, cy + 134, 200, 40, '#dc2626', '#f87171', () => {
+            currentGameState = GAME_STATES.EXITED;
+        });
+    } else if (currentGameState === GAME_STATES.INSTRUCTIONS) {
+        drawOverlay(
+            'INSTRUCTIONS',
+            'Keep Body Temp between 35.0°C and 39.5°C until the timer completes.',
+            'Move: WASD / Arrows / Mouse Click  |  Sprint: Shift  |  Shelter: E  |  Rest: R'
+        );
+        drawMenuButton('Back to Menu', cx - 100, cy + 50, 200, 40, '#2563eb', '#60a5fa', () => {
+            currentGameState = GAME_STATES.START;
+        });
     } else if (currentGameState === GAME_STATES.PAUSED) {
         drawOverlay(
             'PAUSED',
-            'Take a breather.',
+            `${CURRENT_LEVEL.name}  |  Score: ${Math.floor(survivalScore)}`,
             'Press P or ESC to Resume'
         );
+        drawMenuButton('Resume', cx - 100, cy + 30, 200, 40, '#16a34a', '#4ade80', () => {
+            currentGameState = GAME_STATES.PLAYING;
+        });
+        drawMenuButton('Restart Level', cx - 100, cy + 82, 200, 40, '#d97706', '#fbbf24', () => {
+            startLevel(CURRENT_LEVEL.number);
+        });
+        drawMenuButton('Main Menu', cx - 100, cy + 134, 200, 40, '#475569', '#94a3b8', () => {
+            currentGameState = GAME_STATES.START;
+        });
     } else if (currentGameState === GAME_STATES.VICTORY) {
         drawOverlay(
             `LEVEL ${CURRENT_LEVEL.number} COMPLETE!`,
             `Score: ${Math.floor(survivalScore)} (Best: ${bestScore})  |  Survived: ${CURRENT_LEVEL.goalTime}s`,
-            'Press SPACE/ENTER to Replay or click below:',
-            'Proceed to Level 2 →'
+            'Great job mastering Heat Balance!'
         );
+        if (CURRENT_LEVEL.number === 1) {
+            drawMenuButton('Proceed to Level 2 →', cx - 110, cy + 34, 220, 42, '#2563eb', '#60a5fa', () => startLevel(2));
+        } else {
+            drawMenuButton('Play Again (Level 2)', cx - 110, cy + 34, 220, 42, '#16a34a', '#4ade80', () => startLevel(2));
+        }
+        drawMenuButton('Main Menu', cx - 110, cy + 88, 220, 40, '#475569', '#94a3b8', () => {
+            currentGameState = GAME_STATES.START;
+        });
     } else if (currentGameState === GAME_STATES.GAME_OVER) {
         drawOverlay(
             'GAME OVER',
             `${gameOverReason}  |  Score: ${Math.floor(survivalScore)} (Best: ${bestScore})`,
-            'Press SPACE or ENTER to Play Again',
-            'Play Again'
+            'Press SPACE/ENTER or click below'
         );
+        drawMenuButton('Restart Level', cx - 100, cy + 34, 200, 40, '#16a34a', '#4ade80', () => {
+            startLevel(CURRENT_LEVEL.number);
+        });
+        drawMenuButton('Main Menu', cx - 100, cy + 86, 200, 40, '#475569', '#94a3b8', () => {
+            currentGameState = GAME_STATES.START;
+        });
+    } else if (currentGameState === GAME_STATES.EXITED) {
+        drawOverlay(
+            'THANKS FOR PLAYING',
+            'You exited Heat Balance.',
+            'Click below to return to the Main Menu'
+        );
+        drawMenuButton('Return to Menu', cx - 100, cy + 40, 200, 40, '#2563eb', '#60a5fa', () => {
+            currentGameState = GAME_STATES.START;
+        });
     }
 }
 
