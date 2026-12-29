@@ -64,109 +64,76 @@ const THERMAL_CONFIG = {
     restingInsulation: 0.65       // Multiplier on heat transfer while resting
 };
 
+const CURRENT_LEVEL = {
+    number: 1,
+    name: 'Level 1: Mild Valley'
+};
+
 const environment = {
     ambientTemp: 22.0,
     targetAmbientTemp: 22.0,
-    minAmbientTemp: -10.0,
-    maxAmbientTemp: 55.0,
+    minAmbientTemp: 8.0,   // Beginner-friendly moderate cold
+    maxAmbientTemp: 34.0,  // Beginner-friendly moderate heat
     cycleTimer: 0,
-    cycleDuration: 12,
+    cycleDuration: 15,     // Slower weather shifts for learning
     zones: [
         {
             id: 'campfire',
             label: 'CAMPFIRE',
-            x: 175,
-            y: 355,
+            x: 200,
+            y: 350,
             radius: 105,
-            tempDelta: 26.0,
-            type: 'heat'
-        },
-        {
-            id: 'geyser',
-            label: 'HOT SPRING',
-            x: 330,
-            y: 235,
-            radius: 75,
-            tempDelta: 16.0,
+            tempDelta: 18.0,
             type: 'heat'
         },
         {
             id: 'cryo-spring',
             label: 'ICE SPRING',
-            x: 785,
-            y: 355,
+            x: 760,
+            y: 350,
             radius: 105,
-            tempDelta: -24.0,
-            type: 'cold'
-        },
-        {
-            id: 'frost-pocket',
-            label: 'FROST RIDGE',
-            x: 640,
-            y: 235,
-            radius: 75,
-            tempDelta: -15.0,
+            tempDelta: -16.0,
             type: 'cold'
         },
         {
             id: 'shelter-central',
             label: 'TIMBER CABIN',
             x: 480,
-            y: 235,
-            radius: 85,
-            tempDelta: 0,
-            type: 'shelter'
-        },
-        {
-            id: 'shelter-west',
-            label: 'STONE BUNKER',
-            x: 110,
             y: 250,
-            radius: 75,
+            radius: 90,
             tempDelta: 0,
             type: 'shelter'
         },
         {
             id: 'shelter-east',
             label: 'INSULATED TENT',
-            x: 850,
-            y: 250,
-            radius: 75,
+            x: 820,
+            y: 245,
+            radius: 80,
             tempDelta: 0,
             type: 'shelter'
         }
     ]
 };
 
-// Ground platforms (elevated wooden/stone ledges)
+// Beginner-friendly, uncluttered platforms
 const platforms = [
-    { x: 90, y: 425, w: 170, h: 18, style: 'stone' },
-    { x: 380, y: 295, w: 200, h: 18, style: 'wood' },
-    { x: 700, y: 425, w: 170, h: 18, style: 'ice' },
-    { x: 140, y: 195, w: 130, h: 16, style: 'wood' },
-    { x: 690, y: 195, w: 130, h: 16, style: 'stone' }
+    { x: 115, y: 430, w: 170, h: 18, style: 'stone' },
+    { x: 675, y: 430, w: 170, h: 18, style: 'ice' }
 ];
 
-// Trees
+// A few well-spaced trees
 const trees = [
-    { x: 65, y: 310, scale: 1.05 },
-    { x: 270, y: 210, scale: 0.85 },
-    { x: 335, y: 455, scale: 0.95 },
-    { x: 615, y: 460, scale: 0.9 },
-    { x: 895, y: 300, scale: 1.1 },
-    { x: 720, y: 185, scale: 0.78 }
+    { x: 75, y: 310, scale: 1.0 },
+    { x: 350, y: 460, scale: 0.9 },
+    { x: 890, y: 305, scale: 1.0 }
 ];
 
-// Rocks
+// A few well-spaced rocks
 const rocks = [
-    { x: 120, y: 475, r: 22 },
-    { x: 245, y: 485, r: 15 },
-    { x: 420, y: 470, r: 18 },
-    { x: 545, y: 482, r: 14 },
-    { x: 740, y: 480, r: 20 },
-    { x: 860, y: 468, r: 24 },
-    { x: 310, y: 155, r: 16 },
-    { x: 645, y: 150, r: 18 }
+    { x: 295, y: 240, r: 18 },
+    { x: 650, y: 240, r: 18 },
+    { x: 480, y: 475, r: 20 }
 ];
 
 // Ambient weather particles
@@ -1033,6 +1000,9 @@ function drawHUD() {
     ctx.fillText(`Local: ${localTemp.toFixed(1)}°C`, 458, 33);
 
     ctx.textAlign = 'right';
+    ctx.fillStyle = '#9ca3af';
+    ctx.fillText(CURRENT_LEVEL.name, CANVAS_WIDTH - 150, 33);
+
     ctx.fillStyle = '#e6edf3';
     ctx.fillText(`Survived: ${survivalTime.toFixed(1)}s`, CANVAS_WIDTH - 20, 33);
 
