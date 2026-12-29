@@ -982,6 +982,32 @@ function drawHUD() {
     ctx.textAlign = 'right';
     ctx.fillStyle = '#e6edf3';
     ctx.fillText(`Survived: ${survivalTime.toFixed(1)}s`, CANVAS_WIDTH - 20, 33);
+
+    // Visual Recovery Progress Indicator when resting
+    if (player.animState === 'resting' && currentGameState === GAME_STATES.PLAYING) {
+        const distFromOptimal = Math.abs(player.bodyTemp - player.optimalTemp);
+        const recoveryPct = Math.max(0, Math.min(1, 1 - distFromOptimal / 2.5));
+        const recX = 590, recY = 20, recW = 135, recH = 14;
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#93c5fd';
+        ctx.font = 'bold 12px Segoe UI, sans-serif';
+        ctx.fillText(`RECOVERY ${Math.round(recoveryPct * 100)}%`, recX, 15);
+
+        ctx.fillStyle = '#1f2937';
+        ctx.beginPath();
+        ctx.roundRect(recX, recY, recW, recH, 4);
+        ctx.fill();
+
+        ctx.fillStyle = recoveryPct > 0.85 ? '#4ade80' : '#38bdf8';
+        ctx.beginPath();
+        ctx.roundRect(recX, recY, recW * recoveryPct, recH, 4);
+        ctx.fill();
+
+        ctx.strokeStyle = '#4b5563';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(recX, recY, recW, recH);
+    }
 }
 
 function drawOverlay(title, subtitle, hint) {
