@@ -917,17 +917,70 @@ function drawPlayer() {
 }
 
 function drawTempVignette() {
+    const pulse = 0.75 + 0.25 * Math.sin(animTime * 6);
+
     if (player.bodyTemp < 36.0) {
-        const intensity = Math.min(0.45, (36.0 - player.bodyTemp) * 0.4);
-        ctx.strokeStyle = `rgba(56, 189, 248, ${intensity})`;
-        ctx.lineWidth = 24;
+        const severity = Math.min(1, (36.0 - player.bodyTemp) / (36.0 - player.minSafeTemp));
+        const edgeAlpha = (0.18 + severity * 0.35) * pulse;
+
+        // Subtle cold screen tint
+        ctx.fillStyle = `rgba(56, 189, 248, ${severity * 0.08 * pulse})`;
+        ctx.fillRect(0, HUD_HEIGHT, CANVAS_WIDTH, CANVAS_HEIGHT - HUD_HEIGHT);
+
+        // Pulsing icy border vignette
+        ctx.strokeStyle = `rgba(56, 189, 248, ${edgeAlpha})`;
+        ctx.lineWidth = 26;
         ctx.strokeRect(0, HUD_HEIGHT, CANVAS_WIDTH, CANVAS_HEIGHT - HUD_HEIGHT);
     } else if (player.bodyTemp > 38.2) {
-        const intensity = Math.min(0.45, (player.bodyTemp - 38.2) * 0.35);
-        ctx.strokeStyle = `rgba(249, 115, 22, ${intensity})`;
-        ctx.lineWidth = 24;
+        const severity = Math.min(1, (player.bodyTemp - 38.2) / (player.maxSafeTemp - 38.2));
+        const edgeAlpha = (0.18 + severity * 0.35) * pulse;
+
+        // Subtle heat screen tint
+        ctx.fillStyle = `rgba(249, 115, 22, ${severity * 0.08 * pulse})`;
+        ctx.fillRect(0, HUD_HEIGHT, CANVAS_WIDTH, CANVAS_HEIGHT - HUD_HEIGHT);
+
+        // Pulsing fiery border vignette
+        ctx.strokeStyle = `rgba(249, 115, 22, ${edgeAlpha})`;
+        ctx.lineWidth = 26;
         ctx.strokeRect(0, HUD_HEIGHT, CANVAS_WIDTH, CANVAS_HEIGHT - HUD_HEIGHT);
     }
+}
+
+function drawTempWarningBanner() {
+    if (currentGameState !== GAME_STATES.PLAYING) return;
+
+    const isColdWarn = player.bodyTemp < 36.0;
+    const isHotWarn = player.bodyTemp > 38.2;
+    if (!isColdWarn && !isHotWarn) return;
+
+    const pulse = 0.7 + 0.3 * Math.sin(animTime * 7);
+    const bgColor = isColdWarn ? 'rgba(12, 74, 110, 0.88)' : 'rgba(124, 45, 18, 0.88)';
+    const borderColor = isColdWarn ? '#38bdf8' : '#f97316';
+    const message = isColdWarn
+        ? '⚠ HYPOTHERMIA RISK — Seek Campfire, Hot Spring, or Shelter!'
+        : '⚠ HYPERTHERMIA RISK — Seek Ice Spring, Frost Ridge, or Shelter!';
+
+    const bannerW = 470;
+    const bannerH = 28;
+    const bannerX = (CANVAS_WIDTH - bannerW) / 2;
+    const bannerY = HUD_HEIGHT + 10;
+
+    ctx.save();
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = bgColor;
+    ctx.beginPath();
+    ctx.roundRect(bannerX, bannerY, bannerW, bannerH, 6);
+    ctx.fill();
+
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 13px Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(message, CANVAS_WIDTH / 2, bannerY + 18);
+    ctx.restore();
 }
 
 function drawHUD() {
@@ -1040,6 +1093,7 @@ function render() {
     drawParticles();
     drawTempVignette();
     drawHUD();
+    drawTempWarningBanner();
 
     if (currentGameState === GAME_STATES.START) {
         drawOverlay(
